@@ -284,10 +284,12 @@ function prepare(s){
   return true;
 }
 function installGame(s,w){
+  s.manual=0;s.term=0;s.base=0;
   s.startScores=s.scores.slice();s.phase='game';s.stamp.seal=w.seal;s.game=newTable(w.deck,w.dealer);
 }
-function doMove(s,i,a){
+function doMove(s,i,a,automatic=false){
   if(s.phase!=='game'||!step(s.game,i,a))return false;
+  if(!automatic)s.manual=(s.manual||0)+1;
   // 从本局起分重算，后续补牌、重连及结算都不会重复加杠分。
   const changes=s.game.out?s.game.out.delta:s.game.kongDelta;
   s.scores=s.startScores.map((n,j)=>n+changes[j]);
@@ -300,7 +302,7 @@ function doMove(s,i,a){
 }
 function look(s,i){
   const z=s.stamp;
-  return clone({id:s.id,bots:s.bots,owner:s.owner||0,me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
+  return clone({id:s.id,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
     seats:s.seats.map(p=>p&&({name:p.name,ready:p.ready,online:p.online})),
     stamp:z&&{id:z.id,prior:z.prior,commits:z.commits,seal:z.seal,opened:z.seeds.map(Boolean),seeds:s.phase==='over'?z.seeds:null},
     game:s.game&&visible(s.game,i)});
@@ -720,12 +722,11 @@ class Channel{
   send(to,data){
     this.outgoing=this.outgoing.then(async()=>{
       if(this.closed||!this.group)return;
-      if(data?.backup)data.backup=await data.backup;
       const envelope={a:this.pub,b:to,id:token(12),box:to?await seal(await this.link(to),data):null};
       const encoded=await seal(this.group,envelope);
       if(this.closed)return;
       if(to&&data.t!=='rtc'&&data.t!=='welcome'&&this.direct.send(to,encoded)){
-        if(!['leave','stop'].includes(data.t))return;
+        if(!['leave','stop','leader','pull'].includes(data.t)&&!data.relay)return;
       }
       if(this.local)try{this.local.postMessage(encoded)}catch{}
       for(const r of this.relays)r.send(encoded);
@@ -745,8 +746,20 @@ class Channel{
   close(){this.closed=true;this.direct.close();this.local?.close();this.relays.forEach(r=>r.close())}
 }
 
-const TURN_MS=20000;
-const RULES_ID='nf-migrate-v6';
+const TURN_MS=20000,OFFLINE_MS=3000,HEARTBEAT_MS=650;
+// Concurrent hosts can exist during a partition. Prefer more player decisions,
+// then a newer election, a fresher starting log, and finally the lower seat.
+function orderOf(s){return [s.manual||0,s.term||0,s.base||0,-(s.owner||0)]}
+function preferred(a,b){
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]>b[i];
+  return false;
+}
+function waitingForPlayer(s){
+  if(s.bots||s.phase!=='game')return false;
+  const q=s.game;
+  return !s.seats[q.turn].online&&(q.stage==='ask'||options(q,q.turn).some(([k])=>k!=='d'));
+}
+const RULES_ID='nf-solo-v7';
 const VERSION_NOTE='牌桌版本不同，请让房主用新版网页重新保存邀请文件，四家使用同一版。';
 const cleanName=x=>Array.from(String(x||'').trim().replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'')).slice(0,8).join('');
 const validCode=x=>/^NF-[A-Za-z0-9_-]{22}$/.test(x);
@@ -778,101 +791,85 @@ class Session{
   // Seat order never changes. Only the authority for this table moves.
   get owner(){return this.s?.owner??this.v?.owner??0}
   get guests(){return this.s.seats.filter((_,i)=>i!==this.owner)}
-  get paused(){
-    return this.host&&!this.bots&&this.s.phase==='game'&&
-      this.guests.filter(p=>Date.now()-(this.last.get(p.id)||0)<11000).length<2;
-  }
-  // Each guest receives one independent random part. The full state and
-  // takeover proof stay sealed until the three remaining seats cooperate.
-  checkpoint(i){
-    const s=this.s;
-    if(s.phase!=='game')return null;
-    const tag=s.stamp.id+'/'+this.owner+'/'+(s.term||0);
-    if(this.data.keys?.tag!==tag){
-      this.data.keys={tag,parts:four(j=>j===this.owner?null:token(32)),proof:token(32)};
-    }
-    const {parts,proof}=this.data.keys;
-    if(this.cache?.s!==s||this.cache.rev!==s.rev){
-      const snapshot=clone({s,proof});
-      this.cache={s,rev:s.rev,box:(async()=>{
-        const key=await aes(await digest(str(parts)));
-        return {tag,ids:snapshot.s.seats.map(p=>p.id),hash:await sha(proof),
-          rev:snapshot.s.rev,box:await seal(key,snapshot)};
-      })()};
-    }
-    return this.cache.box.then(b=>({...b,part:parts[i]}));
+  // A solo survivor must be able to recover without a vote. Every seated
+  // browser therefore receives a full snapshot through its own sealed channel.
+  get snapshot(){return this.host?this.s:this.data.backup}
+  get paused(){return !!this.v?.waiting}
+  get eligible(){
+    return !this.host&&this.v?.phase==='game'&&!!this.data.backup&&
+      Date.now()-(this.lastHost||this.started)>=OFFLINE_MS;
   }
   switchRole(host){
     this.host=this.net.host=host;
     this.net.direct.close();this.net.direct=new TableLinks(this.net);
-    clearTimeout(this.botTimer);this.pending=null;this.last.clear();
-    this.ballot=null;this.hold=0;this.lastHost=0;
+    clearTimeout(this.botTimer);clearTimeout(this.electionTimer);this.pending=null;this.last.clear();
+    this.lastHost=0;
   }
-  get eligible(){
-    return !this.host&&this.v?.phase==='game'&&this.data.backup&&
-      Date.now()-(this.lastHost||this.started)>18000;
+  armElection(){
+    clearTimeout(this.electionTimer);
+    if(this.host||this.stopped||this.v?.phase!=='game')return;
+    const due=(this.lastHost||this.started)+OFFLINE_MS;
+    this.electionTimer=setTimeout(()=>this.serial(()=>this.campaign()),Math.max(0,due-Date.now()));
   }
   campaign(){
-    if(!this.eligible||this.v.me!==(this.owner+1)%4)return;
-    const b=this.data.backup,now=Date.now();
-    if(this.ballot?.until>now)return;
-    const nonce=token();
-    this.ballot={nonce,until:now+4000,votes:new Map()};
-    b.ids.forEach((id,i)=>{
-      if(i!==this.owner&&i!==this.v.me)this.net.send(id,{t:'elect',tag:b.tag,nonce});
-    });
+    if(!this.eligible||this.failed||this.dead)return;
+    const s=this.data.backup,me=this.v.me;
+    if(s.stamp.id!==this.v.stamp.id||s.game.ops.length!==this.v.game.n||
+       s.seats[me].id!==this.data.identity.pub)return;
+    this.switchRole(true);
+    this.s=this.data.state=s;
+    this.data.backup=this.data.hostID=this.data.v=null;
+    // Allow other previously online guests to reattach before auto-discard.
+    this.graceUntil=Date.now()+OFFLINE_MS;
+    this.rejoining=s.seats.map((p,i)=>p.online&&i!==this.owner&&i!==me);
+    s.owner=me;s.term=(s.term||0)+1;s.base=s.game.ops.length;
+    s.seats.forEach((p,i)=>{p.online=i===me});
+    this.data.turnKey=s.stamp.id+'/'+s.game.ops.length;
+    this.broadcast();this.announce();
+    this.notice('已接管牌桌，正在同步其他玩家');
   }
+  // Announcements are small. Fetch a matching snapshot before changing roles.
+  // Repeat for absent seats so a returning former host can find us.
   announce(){
-    const a=this.data.transfer;
-    if(!this.host||!a)return;
-    for(const p of this.guests)if(p&&!this.confirmed?.has(p.id))this.net.send(p.id,a);
+    if(!this.host||!this.s.game)return;
+    const s=this.s;
+    for(const p of this.guests)if(p&&!p.online)
+      this.net.send(p.id,{t:'leader',sid:s.stamp.id,order:orderOf(s)});
   }
-  async migration(id,x){
-    const b=this.data.backup,me=this.v?.me,next=(this.owner+1)%4;
-    if(x.t==='takeover'){
-      const tag=this.host?this.data.keys?.tag:b?.tag;
-      if(!tag||tag!==x.tag||id!==(this.host?this.s.seats[next]?.id:b.ids[next]))return;
-      if(typeof x.proof!=='string')return;
-      if(this.host?x.proof!==this.data.keys.proof:await sha(x.proof)!==b.hash)return;
-      this.switchRole(false);
-      this.v.rev=0;this.data.hostID=id;this.data.v=this.v;this.s=this.data.state=null;this.cache=null;
-      this.data.keys=this.data.backup=this.data.transfer=null;
-      this.started=Date.now();this.persist();this.ping(true);this.change();
-      this.notice('新房主已接管，正在同步');return;
-    }
-    if(!this.eligible||x.tag!==b.tag)return;
-    if(x.t==='elect'&&id===b.ids[next]){
-      // Stop renewing the old host's lease while this ballot is live.
-      if(this.hold>Date.now())return;
-      this.hold=Date.now()+3500;
-      this.net.send(id,{t:'vote',nonce:x.nonce,...b,remaining:Math.max(0,this.data.turnEnd-Date.now())});
+  migration(id,x){
+    const local=this.snapshot;
+    if(!local?.game||x.sid!==local.stamp.id)return;
+    const i=local.seats.findIndex(p=>p?.id===id);
+    if(i<0||i===this.v.me)return;
+    if(x.t==='pull'){
+      if(this.host)this.sendOne(i,true);
       return;
     }
-    const j=b.ids.indexOf(id),poll=this.ballot;
-    if(x.t!=='vote'||me!==next||j<0||j===this.owner||j===me||
-       !poll||poll.until<Date.now()||poll.nonce!==x.nonce||x.hash!==b.hash)return;
-    poll.votes.set(j,x);
-    if(poll.votes.size!==2)return;
-    const parts=four(k=>k===this.owner?null:k===me?b.part:poll.votes.get(k).part);
-    const newest=[b,...poll.votes.values()].sort((a,z)=>z.rev-a.rev)[0];
-    let state;
-    try{state=await openSeal(await aes(await digest(str(parts))),newest.box)}catch{return}
-    const {s,proof}=state;
-    if(await sha(proof)!==b.hash||s.id!==this.data.room||s.stamp.id!==this.v.stamp.id||
-       s.rev!==newest.rev||!eq(s.seats.map(p=>p.id),b.ids)||s.game.ops.length<this.v.game.n)return;
-    const old=this.owner;
-    this.switchRole(true);
-    this.data.transfer={t:'takeover',tag:b.tag,proof};
-    this.confirmed=new Set();
-    this.s=this.data.state=s;s.owner=me;s.term=(s.term||0)+1;
-    this.data.backup=this.data.hostID=this.data.v=null;
-    s.seats.forEach((p,k)=>{
-      p.online=k!==old;
-      if(k!==old&&k!==me)this.last.set(p.id,Date.now());
-    });
-    this.data.turnKey=s.stamp.id+'/'+s.game.ops.length;
-    if(newest!==b)this.data.turnEnd=Date.now()+Math.min(TURN_MS,newest.remaining??TURN_MS);
-    this.announce();this.broadcast();this.notice('你已接管牌桌，离线座位由电脑代打');
+    if(!Array.isArray(x.order)||x.order.length!==4||!x.order.every(Number.isSafeInteger)||
+       x.order[3]!==-i)return;
+    if(preferred(x.order,orderOf(local)))this.net.send(id,{t:'pull',sid:x.sid});
+  }
+  adopt(id,x){
+    const a=this.snapshot,b=x.backup,me=this.v?.me;
+    if(!a?.game||!b?.game||!x.v||a.id!==b.id||x.v.id!==a.id||
+       b.stamp?.id!==a.stamp.id||b.stamp.seal!==a.stamp.seal||
+       b.seats?.[b.owner??0]?.id!==id||a.seats[b.owner??0]?.id!==id||
+       b.seats[me]?.id!==this.data.identity.pub||x.v.me!==me||
+       x.v.rev!==b.rev||x.v.stamp?.id!==b.stamp.id||
+       !preferred(orderOf(b),orderOf(a)))return false;
+    // Keep verification evidence for the common prefix only. Decisions made
+    // after a partition cannot be combined into one legal move sequence.
+    let n=0;
+    while(n<a.game.ops.length&&eq(a.game.ops[n],b.game.ops[n]))n++;
+    const fork=n<a.game.ops.length;
+    if(fork){
+      const trail=this.data.receipt?.trail||{};
+      for(const k of Object.keys(trail))if(Number(k)>n)delete trail[k];
+    }
+    this.switchRole(false);
+    this.s=this.data.state=null;this.data.hostID=id;this.v.rev=0;
+    this.notice(fork?'网络恢复，已切换牌谱，部分操作已回退':'已同步新房主');
+    return true;
   }
   persist(){if(!this.stopped&&!this.bots){this.data.pending=this.pending;this.hooks.save(this.data)}}
   change(){if(!this.stopped)this.hooks.change(this)}
@@ -884,18 +881,18 @@ class Session{
   }
   async start(){
     if(this.bots){this.s.seats.forEach(x=>x.online=true);return this.serial(()=>this.begin())}
-    if(this.host&&this.s.phase!=='game'){for(const p of this.guests)if(p)this.last.set(p.id,Date.now())}
+    if(this.host)for(const p of this.guests)if(p)this.last.set(p.id,Date.now());
     this.persist();this.change();
     const net=this.net=new Channel(this.data.room,this.data.identity,this.host,
       (id,msg)=>this.serial(()=>this.message(id,msg)),
       err=>{if(err)this.notice(err);this.ping(true);this.change()});
     await net.start();if(this.stopped)return;
     if(this.host)await this.serial(()=>{if(this.host)return this.advance()});
-    else {this.ping(true);this.change()}
-    this.timer=setInterval(()=>this.ping(false),3200);
-    this.checkTimer=setInterval(()=>this.status(),900);
+    else {this.armElection();this.ping(true);this.change()}
+    this.timer=setInterval(()=>this.ping(false),HEARTBEAT_MS);
+    this.checkTimer=setInterval(()=>this.status(),100);
   }
-  get lost(){return !this.host&&(!this.lastHost||Date.now()-this.lastHost>18000)}
+  get lost(){return !this.host&&(!this.lastHost||Date.now()-this.lastHost>=OFFLINE_MS)}
   wake(manual=false){
     if(this.stopped||this.bots||!this.net||this.dead)return;
     if(manual)this.net.direct.retry.clear();
@@ -904,39 +901,47 @@ class Session{
   status(){
     if(this.dead||this.stopped)return;
     const now=Date.now();
-    this.campaign();
-    if(this.wasPaused!==this.paused){this.wasPaused=this.paused;this.change()}
-    if(!this.host&&now-(this.lastHost||this.started)>8300&&now-(this.lastRepair||0)>7500){
+    if(this.eligible&&!this.failed)this.serial(()=>this.campaign());
+    if(!this.host&&now-(this.lastHost||this.started)>1500&&now-(this.lastRepair||0)>2600){
       this.lastRepair=now;this.wake(!!this.lastHost||!!this.data.hostID);
     }
     if(this.host){
-      const silent=this.guests.filter(p=>p&&p.online&&now-(this.last.get(p.id)||0)>9500);
-      if(silent.length&&now-(this.lastRepair||0)>8100){
-        this.lastRepair=now;
-        this.net?.reconnect(silent.length===this.guests.filter(p=>p&&p.online).length);
-        for(const p of silent)this.sendOne(this.s.seats.indexOf(p));
+      if(this.guests.some(p=>p&&!p.online)&&now-(this.lastRepair||0)>8000){
+        this.lastRepair=now;this.net.reconnect(false);
       }
-      const absent=silent.some(p=>now-(this.last.get(p.id)||0)>30000);
-      if(absent&&!this.paused){this.net?.reconnect(false);this.serial(async()=>{
-        if(!this.host||this.paused)return;
-        let dirty=false;for(const p of this.guests)if(p&&p.online&&Date.now()-(this.last.get(p.id)||0)>30000){p.online=false;dirty=true}
-        if(dirty)this.broadcast();
-      });}
-    }else if(this.pending&&Date.now()-this.pending.sent>1300)this.ping(true);
-    if(!this.v||this.lost||(!this.net?.joined&&this.v.phase==='lobby'))this.change();
+      const limit=this.s.phase==='game'?OFFLINE_MS:30000;
+      const silent=p=>p?.online&&Date.now()-(this.last.get(p.id)??this.started)>=limit;
+      if(this.guests.some(silent))this.serial(()=>{
+        if(!this.host)return;
+        let dirty=false;
+        for(const p of this.guests)if(silent(p)){p.online=false;dirty=true}
+        if(dirty){this.broadcast();this.announce()}
+      });
+    }
+    if(now-(this.lastPaint||0)>=900&&(!this.v||this.lost||(!this.net?.joined&&this.v.phase==='lobby'))){
+      this.lastPaint=now;this.change();
+    }
   }
   ping(force){
     if(this.stopped||this.bots||this.dead||!this.net)return;
-    if(this.hold>Date.now())return;
-    if(this.host){this.announce();if(force&&this.s)this.sendAll();return}
+    if(this.host){
+      this.announce();
+      if(force&&this.s)this.sendAll();
+      return;
+    }
     if(!this.data.hostID){this.net.send(null);return}
     if(this.pending)this.pending.sent=Date.now();
-    this.net.send(this.data.hostID,{t:'sync',heard:!!this.lastHost&&Date.now()-this.lastHost<6000,rtc:this.net.direct.instance,rules:RULES_ID,name:this.data.name,rev:force?-1:this.v?.rev||-1,cmd:this.pending?.cmd||null});
+    this.net.send(this.data.hostID,{
+      t:'sync',relay:force||this.lost,term:this.v?.term,sid:this.v?.stamp?.id,
+      rtc:this.net.direct.instance,rules:RULES_ID,name:this.data.name,
+      rev:force?-1:this.v?.rev||-1,cmd:this.pending?.cmd||null
+    });
   }
   async message(id,x){
     if(this.stopped||!x||typeof x.t!=='string')return;
-    if(['elect','vote','takeover'].includes(x.t))return this.migration(id,x);
-    if(!this.host&&this.hold>Date.now()&&x.t!=='stop')return;
+    if(x.t==='leader'||x.t==='pull')return this.migration(id,x);
+    const changing=x.t==='state'&&(this.host||id!==this.data.hostID);
+    if(changing&&!this.adopt(id,x))return;
     if(x.t==='rtc'){
       if(this.host?this.guests.some(p=>p?.id===id):id===this.data.hostID)this.net.direct.handle(id,x);
       return;
@@ -958,9 +963,11 @@ class Session{
         if(i<0)return this.net.send(id,{t:'stop',why:'牌桌已满 4 人，换一桌试试。'});
         s.seats[i]={name:cleanName(x.name)||'雀友'+i,id,ready:false,online:true};dirty=true;
       }
-      // A one-way sync from a guest who lost us must not renew authority.
-      if(s.phase!=='game'||x.heard)this.last.set(id,Date.now());
-      this.confirmed?.add(id);
+      if(s.game&&x.sid===s.stamp.id&&x.term!==s.term){
+        this.sendOne(i,true);return;
+      }
+      this.last.set(id,Date.now());
+      if(this.rejoining)this.rejoining[i]=false;
       this.net.direct.offer(id,x.rtc);
       if(!s.seats[i].online){s.seats[i].online=true;dirty=true}
       const c=x.cmd;
@@ -968,7 +975,7 @@ class Session{
         if(c.kind==='ready'&&['lobby','over'].includes(s.phase)&&typeof c.value==='boolean'&&s.seats[i].ready!==c.value){
           s.seats[i].ready=c.value;dirty=true;
         }
-        if(!this.paused&&c.kind==='move'&&s.phase==='game'&&c.sid===s.stamp.id&&c.n===s.game.ops.length){
+        if(c.kind==='move'&&c.term===s.term&&s.phase==='game'&&c.sid===s.stamp.id&&c.n===s.game.ops.length){
           if(doMove(s,i,c.value))dirty=true;
         }
         if(c.kind==='commit'&&s.phase==='commit'&&c.sid===s.stamp.id&&!s.stamp.commits[i]&&/^[0-9a-f]{64}$/.test(c.value)){
@@ -979,22 +986,24 @@ class Session{
         }
       }
       if(dirty)await this.advance();
-      else if(x.rev!==s.rev||c)this.sendOne(i);
-      else this.net.send(id,{t:'tick',rev:s.rev});
+      else if(x.rev!==s.rev||c)this.sendOne(i,x.relay===true);
+      else this.net.send(id,{t:'tick',rev:s.rev,term:s.term,relay:x.relay});
       return;
     }
     if(x.t==='welcome'&&!this.data.hostID){if(x.rules!==RULES_ID){this.dead=true;this.issue(VERSION_NOTE);return}this.data.hostID=id;this.persist();this.ping(true);return}
     if(id!==this.data.hostID)return;
     if(!['state','tick','stop'].includes(x.t))return;
-    const back=this.lost;this.lastHost=Date.now();this.ballot=null;
+    if(x.t==='tick'&&x.term!=null&&x.term!==this.v?.term){this.ping(true);return}
+    if(x.t==='state'&&(!x.v||x.v.id!==this.data.room||x.v.rev<(this.v?.rev||0)))return;
+    const back=this.lost;this.lastHost=Date.now();
     if(x.t==='stop'){this.net.direct.close();this.dead=true;this.issue(x.why);return}
-    if(x.t==='tick'){if((this.v?.rev||0)<x.rev)this.ping(true);if(back)this.change();return}
-    if(x.t!=='state'||!x.v||x.v.id!==this.data.room||x.v.rev<(this.v?.rev||0))return;
+    if(x.t==='tick'){this.armElection();if((this.v?.rev||0)<x.rev)this.ping(true);if(back)this.change();return}
     const v=privateView(x.v),c=this.pending?.cmd;
     if(v.phase==='game'&&v.game.stage==='play'){
       const end=Date.now()+Math.min(TURN_MS,Math.max(0,x.remaining??TURN_MS));
-      const same=this.v?.stamp?.id===v.stamp.id&&this.v?.game?.n===v.game.n;
+      const same=!changing&&!this.v?.waiting&&this.v?.stamp?.id===v.stamp.id&&this.v?.game?.n===v.game.n;
       this.data.turnEnd=same?Math.min(this.data.turnEnd||end,end):end;
+      this.data.frozen=v.waiting?Math.max(0,end-Date.now()):null;
     }
     if(c){
       const done=c.round!==v.round||(c.kind==='move'&&(v.phase!=='game'||c.n!==v.game.n))||
@@ -1004,7 +1013,7 @@ class Session{
       if(done)this.pending=null;
     }
     this.data.backup=x.backup||null;
-    this.failed='';this.v=this.data.v=v;
+    this.failed='';this.v=this.data.v=v;this.armElection();
     const z=v.stamp;
     if(v.phase==='commit'){
       if(!this.data.receipt||this.data.receipt.id!==z.id)this.data.receipt=receiptFor(z);
@@ -1024,11 +1033,12 @@ class Session{
     }
     if(v.game)this.observe(v);
     this.persist();this.change();
+    if(changing||!v.seats[v.me]?.online)this.ping(true);
   }
   command(kind,value){
     if(this.stopped||!this.v)return;
     const v=this.v;
-    this.pending={sent:0,cmd:{round:v.round,sid:v.stamp?.id,n:v.game?.n,kind,value}};
+    this.pending={sent:0,cmd:{term:v.term,round:v.round,sid:v.stamp?.id,n:v.game?.n,kind,value}};
     this.persist();this.ping(true);this.change();
   }
   observe(v){
@@ -1042,16 +1052,28 @@ class Session{
       else a.trail[g.n]=sig;
     }
   }
-  sendOne(i){const p=this.s.seats[i];if(p&&p.online)this.net?.send(p.id,{t:'state',backup:this.checkpoint(i),v:look(this.s,i),remaining:this.s.phase==='game'&&this.s.game.stage==='play'?Math.max(0,this.data.turnEnd-Date.now()):undefined})}
+  sendOne(i,force=false){
+    const s=this.s,p=s.seats[i];
+    if(!p||(!force&&!p.online))return;
+    const remaining=s.phase==='game'&&s.game.stage==='play'?
+      this.data.frozen??Math.max(0,this.data.turnEnd-Date.now()):undefined;
+    this.net?.send(p.id,{t:'state',relay:force,backup:s.game?clone(s):null,v:look(s,i),remaining});
+  }
   sendAll(){if(!this.bots)for(let i=0;i<4;i++)if(i!==this.owner)this.sendOne(i)}
   broadcast(){
     if(this.stopped)return;
     if(this.s.phase==='game'&&this.s.game.stage==='play'){
       const key=this.s.stamp.id+'/'+this.s.game.ops.length;
       if(this.data.turnKey!==key){
-        this.data.turnKey=key;this.data.turnEnd=Date.now()+TURN_MS;
+        this.data.turnKey=key;this.data.turnEnd=Date.now()+TURN_MS;this.data.frozen=null;
+      }
+      if(waitingForPlayer(this.s)){
+        this.data.frozen??=Math.max(0,this.data.turnEnd-Date.now());
+      }else if(this.data.frozen!=null){
+        this.data.turnEnd=Date.now()+this.data.frozen;this.data.frozen=null;
       }
     }
+    else this.data.frozen=null;
     this.net?.direct.keep(this.guests.filter(Boolean).map(p=>p.id));
     ranks.settle(this.s);
     this.s.rev++;
@@ -1096,13 +1118,16 @@ class Session{
     if(!this.host||this.stopped||this.s.phase!=='game')return;
     const auto=()=>this.host&&this.s.phase==='game'&&this.s.game.turn!==this.owner&&
       (this.bots||!this.s.seats[this.s.game.turn].online);
-    if(!auto())return;
+    if(!auto()||waitingForPlayer(this.s))return;
+    const game=this.s.game,n=game.ops.length;
+    const grace=this.rejoining?.[game.turn]?this.graceUntil-Date.now():0;
     this.botTimer=setTimeout(()=>this.serial(()=>{
-      if(!auto())return;
-      if(this.paused){this.bot();return}
+      if(!auto()||game!==this.s.game||game.ops.length!==n||waitingForPlayer(this.s))return;
       const q=this.s.game;
-      if(!q.out&&doMove(this.s,q.turn,botMove(q)))this.broadcast();
-    }),this.s.game.stage==='ask'?640:850);
+      // Never claim, pass, win or declare a kong for an absent human.
+      const action=this.bots||!q.picked?botMove(q):['d',q.h[q.turn].at(-1)];
+      if(!q.out&&doMove(this.s,q.turn,action,true))this.broadcast();
+    }),Math.max(grace,game.stage==='ask'?640:850));
   }
   async leave(){
     if(this.net){
@@ -1112,7 +1137,7 @@ class Session{
     }
     this.stop();
   }
-  stop(){this.stopped=true;clearTimeout(this.botTimer);clearInterval(this.timer);clearInterval(this.checkTimer);this.net?.close()}
+  stop(){this.stopped=true;clearTimeout(this.botTimer);clearTimeout(this.electionTimer);clearInterval(this.timer);clearInterval(this.checkTimer);this.net?.close()}
 }
 
 const $=s=>document.querySelector(s);
@@ -1138,7 +1163,7 @@ function standalone(){
     .replace(/<script src="[^"]+"[\s\S]*?<\/script>\s*<script id="game-code"[^>]*><\/script>/,
       ()=>'<script>'+createRanks.toString()+'\n('+startNanfeng.toString()+')();</scr'+'ipt>');
 }
-const sessionKey='nanfeng/v6/'+(joinCode||'default');
+const sessionKey='nanfeng/v7/'+(joinCode||'default');
 
 const line=(...xs)=>xs.join('<span class="sep">·</span>');
 const btn=(act,html,cls='flat',extra='')=>'<button type="button" class="'+cls+'" data-do="'+act+'" '+extra+'>'+html+'</button>';
@@ -1213,7 +1238,7 @@ async function exitGame(){
 }
 function connectionText(){
   if(!room||room.bots)return '';
-  if(room.failed)return stamp('已暂停','warn');
+  if(room.failed||room.paused)return stamp('已暂停','warn');
   if(!room.host&&room.lost)return stamp(room.lastHost?'重连中':'找房主','warn');
   const n=room.net?.direct?.count||0;
   if(n)return stamp(room.host?'直连 '+n+'/'+room.guests.filter(Boolean).length:'直连','ok');
@@ -1238,7 +1263,7 @@ function connectionInfo(){
     return '<div><span>'+e(p.name)+(i===room.owner?' · 房主':'')+'</span><b>'+status+'</b></div>';
   }).join(''):'';
   dialog('network','联机状态','<h3>牌桌连接</h3>'+(seats?'<div class="rules">'+seats+'</div>':'')+
-    '<p>'+(links.missing.size?'本机浏览器未提供可用的直连地址，受影响的座位先走备用线路，稍后自动重试。':links.instance?'每位好友单独与房主尝试直连。直连失败时自动使用备用线路。':'此浏览器未提供 WebRTC，继续使用原有线路。')+'</p><h3>公共中转 · '+j+' / 2</h3><div class="rules">'+routesHTML+'</div><p class="note">入座和重新建立直连需要网络。开局后房主失联约 18 秒，另三家互通时由房主下家接管。热点隔离或浏览器限制可能阻止直连。</p><hr>'+btn('reconnect',icon('rotate',18)+'重新连接','gold full'));
+    '<p>'+(links.missing.size?'本机浏览器未提供可用的直连地址，受影响的座位先走备用线路，稍后自动重试。':links.instance?'每位好友单独与房主尝试直连。直连失败时自动使用备用线路。':'此浏览器未提供 WebRTC，继续使用原有线路。')+'</p><h3>公共中转 · '+j+' / 2</h3><div class="rules">'+routesHTML+'</div><p class="note">入座和重新建立直连需要网络。发牌后房主失联 3 秒，任一在线玩家都可接管。热点隔离或浏览器限制可能阻止直连。</p><hr>'+btn('reconnect',icon('rotate',18)+'重新连接','gold full'));
 }
 const head=()=>band('<div>'+iconBtn('exit','exit','退出牌桌','roundBtn outline')+'<span class="brand">南风雀馆</span></div>','<span class="connLabel">'+connection()+'</span>');
 async function copyURL(){
@@ -1289,6 +1314,7 @@ function lobby(v){
   const n=v.seats.filter(Boolean).length;
   return `<section class="screen">${head()}<div class="wrap">
     <div><h2>好友牌桌 <span class="accent">${n} / 4</span></h2><div class="subhead">可碰杠 · 2 番起可吃胡</div></div>
+    <p class="note">单人接管模式 · 每台设备都保存完整手牌和牌墙，请只和信任的好友同桌。</p>
     <div class="slots">${v.seats.map((p,i)=>slot(p,i,v.me)).join('')}</div>
     ${room.host?invite():'<p class="muted">入座后点击准备，四家到齐由房主发牌。</p>'}
     ${btn('rank','积分榜','flat accent')}${readyButton(v)}${networkNote()}</div>${footer()}</section>`;
@@ -1314,13 +1340,13 @@ function rules(){
   <h3>本桌牌型表 · ${Object.keys(FAN).length} 项</h3><p>点开查看条件。同一手有多种拆法时，按最高番的拆法结算。刻子包括杠，暗杠不破门前清。</p>
   ${[1,2,4,8].map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番　'+['','基础牌型','做牌与特殊时机','','进阶牌型','','','','最高基础番'][n]+' · '+rows.length+' 项</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
   <p><b class="accent">自摸翻倍</b>，其余三家各付翻倍后的分数。1、2、4、8 番自摸分别按 2、4、8、16 番结算。杠上开花等特殊牌型也只翻一次，杠分不翻倍。</p><p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
-  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人都要联网，发牌后房主失联，另外三家均在线并能互通才可接管。离线座位由电脑代打，主动解散仍会结束牌局。短暂断线会重试，也可点顶部网络状态重新连接。允许标签页存储时可在原标签页刷新恢复。关掉标签页可能丢失座位。</p>
+  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。短暂断线会重试，也可点顶部网络状态重新连接。允许标签页存储时可在原标签页刷新恢复。关掉标签页可能丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
 }
 function fair(){
   dialog('fair','洗牌与验牌',`<h3>四家各出一份随机数</h3><p>每局由四个浏览器分别生成随机数。先公开各自的 SHA-256 摘要，四份固定后再把随机数交给房主网页。房主按座次合并，使用 Fisher–Yates 算法洗牌，通过拒绝采样选取交换位置。分数、玩家昵称和输赢都不参与洗牌。</p>
   <h3>边打边留记录</h3><p>开局时各家留存牌墙摘要，局中记录自己看到的手牌。结算后公开四份随机数和牌谱，网页会重算牌墙，按顺序还原摸打，核对手牌与结果。</p>
-  <h3>熟人局的边界</h3><p>房主保存完整牌局，另三家各持加密备份和一份密钥材料。接管者可恢复全部手牌，三家合谋也能读取备份，请只和信任的好友同桌。验牌能检查已完成的牌局，无法阻止房主查看本机数据或中途关桌。试玩的四份随机数均由当前页面生成。</p>
+  <h3>熟人局的边界</h3><p>为支持单人接管，每位玩家的浏览器都保存完整牌局，可通过本地数据查看牌墙和他人手牌。请只和信任的好友同桌。验牌能检查已完成的牌局，无法阻止房主查看本机数据或中途关桌。试玩的四份随机数均由当前页面生成。</p>
   <h3>联机与隐私</h3><p>同一热点或 Wi-Fi 下优先尝试 WebRTC 数据直连。仅交换加密的连接信息，不使用麦克风和摄像头。直连双方可能获知彼此的网络地址。只有创建或加入好友桌才连接 EMQX 和 Mosquitto 公共测试中转，用于入座、协商和直连失败时转发牌局。消息经浏览器加密，玩家间通过加密通道同步牌局与接管消息。中转能看到网络地址、消息大小与时间，服务可能不稳定。请用昵称，邀请链接和口令只发给同桌好友。</p>
   <p class="note">网页仅在当前标签页保存本桌恢复数据，不读取手机文件、照片、通讯录、位置或麦克风。关闭标签页可能无法回桌。</p>
   <hr>${btn('close','知道了','gold full')}`,true);
@@ -1409,6 +1435,7 @@ function clockPulse(){
   if(!g||v.phase!=='game'||g.stage!=='play')return;
   const n=Math.max(0,Math.ceil(Math.min(TURN_MS,(room.data.turnEnd||Date.now()+TURN_MS)-Date.now())/1000));
   const el=$('#seconds');if(!el)return;
+  if(v.waiting){el.textContent='暂停';$('#turnClock').classList.remove('urgent');return}
   el.textContent=n?n+'s':'超时';
   $('#turnClock').classList.toggle('urgent',n<=5);
   if(n!==lastSecond&&n<=5&&g.turn===v.me&&!room.lost&&!room.pending)fx(n?'tick':'time');
@@ -1472,8 +1499,8 @@ function moveBar(v){
   const ron=ask&&mine&&a.some(x=>x[0]==='h')?g.offer:null;
   let hint=mine?(ask?((ron?ron.traits[0]+' '+ron.value+' 番':a.some(x=>x[0]==='k')?'可碰或杠':'可碰')+' · '+tileName(g.last[1])):selected!==-1?'已选 '+tileName(h[selected])+' · 再点打出':g.offer?g.offer.traits[0]+' '+g.offer.baseValue+'×2＝'+g.offer.value+' 番':'轮到你出牌'):(ask?'等待下一步':who(v,g.turn)+' 出牌中');
   if(room.pending)hint='同步中…';
-  if(room.paused)hint='等待至少两位好友恢复连接…';
-  else if(room.lost)hint=room.eligible?'正在等待三家确认接管…':'正在重连房主…';
+  if(room.paused)hint='牌局暂停，等待离线玩家回来操作';
+  else if(room.lost)hint=room.eligible?'正在接管牌桌…':'正在重连房主…';
   else if(away.length&&!mine)hint=away.join('、')+' 已离线';
   const special=a.filter(x=>x[0]!=='d');
   let actions=special.map((x,j)=>{
@@ -1618,7 +1645,7 @@ function exitDialog(){
   if(!room)return;
   const active=room.v&&!['lobby','over'].includes(room.v.phase);
   const block=!room.host&&active&&!room.failed;
-  const msg=room.bots?'退出后将结束本次试玩。':room.host?'房主退出将解散牌桌，其他三位好友也会离桌。':block?'牌局进行中，退出会丢失这个座位，离线座位可能由电脑代打。临时离开请保留当前标签页。':'确认离开这张牌桌？';
+  const msg=room.bots?'退出后将结束本次试玩。':room.host?'房主退出将解散牌桌，其他三位好友也会离桌。':block?'牌局进行中，退出会丢失这个座位，碰杠胡等操作会等待本人重连。临时离开请保留当前标签页。':'确认离开这张牌桌？';
   dialog('exit',room.host&&!room.bots?'解散牌桌':'离开牌桌','<p>'+msg+'</p><div class="pair">'+btn('close','留在牌桌','soft')+btn('quit',room.host&&!room.bots?'解散':'退出','alert')+'</div>');
 }
 function makeInvitation(code){
