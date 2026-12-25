@@ -1079,13 +1079,14 @@ class Session{
     if(x.t==='tick'&&x.term!=null&&x.term!==this.v?.term){this.ping(true);return}
     if(x.t==='state'&&(!x.v||x.v.id!==this.data.room||x.v.rev<(this.v?.rev||0)))return;
     const back=this.lost;this.lastHost=Date.now();
+    if(back||changing)this.skipCalls=true;
     if(x.t==='stop'){
       this.net.direct.close();
       // A peer still running the previous release is not a room dissolution.
       if(x.why===VERSION_NOTE){this.issue(VERSION_NOTE);this.stop();return}
       this.dead=true;this.issue(x.why);return;
     }
-    if(x.t==='tick'){this.armElection();if((this.v?.rev||0)<x.rev)this.ping(true);if(back)this.change();return}
+    if(x.t==='tick'){if(this.v?.rev===x.rev)this.skipCalls=false;this.armElection();if((this.v?.rev||0)<x.rev)this.ping(true);if(back)this.change();return}
     const v=privateView(x.v),c=this.pending?.cmd;
     if(v.phase==='game'&&v.game.stage==='play'){
       const end=Date.now()+Math.min(TURN_MS,Math.max(0,x.remaining??TURN_MS));
@@ -1102,6 +1103,7 @@ class Session{
     }
     this.data.backup=x.backup||null;
     this.failed='';this.v=this.data.v=v;this.armElection();
+    if(this.skipCalls){this.quietView=v;this.skipCalls=false}
     const z=v.stamp;
     if(v.phase==='commit'){
       if(!this.data.receipt||this.data.receipt.id!==z.id)this.data.receipt=receiptFor(z);
@@ -1276,6 +1278,7 @@ function dialog(type,title,html,wide=false){
   main.inert=true;overlay.querySelector('input, .modBody button, .modHead button')?.focus({preventScroll:true});
 }
 function closeDialog(){
+  if(popup==='sound')silence();
   overlay.innerHTML='';main.inert=false;popup='';
   if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
 }
@@ -1400,7 +1403,7 @@ function home(skipInvite=false){
     joinCode='';
     if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
   }
-  clearInterval(clockTimer);frameKey=lastRound="";
+  silence();clearInterval(clockTimer);frameKey=lastRound="";
   if(!nickname)nickname=rollName();
   const invited=!skipInvite&&validCode(joinCode);
   document.body.classList.remove('playing');
@@ -1580,7 +1583,7 @@ function waiting(v){
 function rules(){
   dialog('rules','本桌玩法',`<h3>广东鸡平胡 · 2 番起可吃胡</h3>
   <p>共 136 张，万、筒、条和东南西北中发白各 4 张。无花牌、无百搭，不买马。首局随机定庄，庄家 14 张先打，闲家 13 张，按逆时针轮流摸打。</p>
-  <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可切换音效。</p>
+  <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可试听中文报牌、只留音效或静音。出牌报牌名，碰、杠、胡和自摸报动作。</p>
   <h3>出牌与碰杠</h3><p>点一张手牌选中，再点一次或点「出牌」打出。系统自动摸牌，新摸的牌放在最后。点牌河可以放大查看已出的牌。碰了必须先打牌。可明杠、暗杠、补杠，杠后从牌尾补一张。不吃顺子，不抢杠胡。别家出牌时，吃胡优先于碰杠。只有本人看到操作提示，选「过」不记入公开牌谱。</p>
   <h3>杠牌计分</h3><div class="rules"><div>暗杠 · 其他三家各付 2 分<b>得 6 分</b></div><div>补杠 · 其他三家各付 1 分<b>得 3 分</b></div><div>明杠 · 仅点杠者付 3 分<b>得 3 分</b></div></div>
   <p>开杠后立即记分，多次杠可累加。若流局，本局杠分全部退回。碰牌不计分。</p>
@@ -1643,6 +1646,81 @@ const argText={p:'碰',k:'明杠',a:'暗杠',b:'补杠',d:'打出',x:'过',w:'�
 const hasKong=g=>g.m.some(sets=>sets.some(m=>m.k!=='p'));
 let soundOn=true,audioBus=null,clockTimer=0,lastSecond=-1,frameKey='',lastPublic=0,lastRound='',bannerUntil=0,bannerText='';
 try{soundOn=sessionStorage.getItem('nf-sound')!=='off'}catch{}
+// Speak only confirmed public moves. Never pass a hand, nickname or room code
+// to the speech engine. An exposed or concealed kong uses the same call.
+const soundKey='nf-audio-'+(preview?'test':'live');
+let voiceOn=true,speaker=null,reading=null,speechTimer=0,voiceWarned=false;
+const calls=[];
+try{
+  speaker=window.SpeechSynthesisUtterance&&window.speechSynthesis;
+  speaker?.getVoices();
+}catch{speaker=null}
+try{
+  const mode=localStorage.getItem(soundKey);
+  if(mode){soundOn=mode!=='mute';voiceOn=mode==='voice'}
+}catch{}
+function callName([,kind,t]){
+  if(kind==='d')return Number.isInteger(t)&&t>=0&&t<34?tileName(t):'';
+  switch(kind){
+    case 'p':return '碰';
+    case 'a':case 'b':case 'k':return '杠';
+    case 'h':return '胡';
+    case 'w':return '自摸';
+    default:return '';
+  }
+}
+function silence(){
+  calls.length=0;clearTimeout(speechTimer);
+  if(reading){reading=null;try{speaker.cancel()}catch{}}
+}
+function speechUnavailable(){
+  if(!voiceWarned){toast('语音未能播放，请检查普通话语音包或换用系统浏览器');voiceWarned=true}
+}
+function nextCall(){
+  if(reading||!calls.length||!speaker||document.hidden)return;
+  const word=calls.shift();
+  try{
+    const u=reading=new SpeechSynthesisUtterance(word);
+    const voices=speaker.getVoices().filter(v=>/^(zh(?:[-_](CN|Hans|SG|TW))?|cmn)(?:$|[-_])/i.test(v.lang)&&!/yue|cantonese/i.test(v.lang+' '+v.name));
+    const rank=v=>(v.localService?4:0)+(/CN|Hans/i.test(v.lang)?2:0);
+    const voice=voices.sort((a,b)=>rank(b)-rank(a))[0];
+    if(voice)u.voice=voice;
+    u.lang=voice?.lang||'zh-CN';u.rate=1.08;u.volume=1;
+    const finish=failed=>{
+      if(reading!==u)return;
+      reading=null;clearTimeout(speechTimer);
+      if(failed){try{speaker.cancel()}catch{}speechUnavailable()}
+      nextCall();
+    };
+    u.onend=()=>finish(false);u.onerror=()=>finish(true);
+    speechTimer=setTimeout(()=>finish(true),2600);
+    speaker.speak(u);
+  }catch{silence();speechUnavailable()}
+}
+function announceWord(word){
+  if(!word||!soundOn||!voiceOn||!speaker||document.hidden)return;
+  // Normal play preserves ordering; don't recite a long queue after lag.
+  if(calls.length>=2)calls.shift();
+  calls.push(word);nextCall();
+}
+function voiceSettings(){
+  const mode=!soundOn?'mute':voiceOn&&speaker?'voice':'effects';
+  const option=(id,name)=>btn('audioMode',(mode===id?'✓ ':'')+name,mode===id?'gold full':'soft full','data-mode="'+id+'"');
+  dialog('sound','声音设置',
+    (speaker?'<p>用设备的中文语音报牌。暗杠只报「杠」，过牌不播报。</p>'+
+      btn('sampleVoice','试听「八万、碰、杠、胡」','flat accent')+option('voice','语音报牌和音效'):
+      '<p class="warn">当前浏览器不支持语音报牌，可换用系统浏览器。</p>')+
+    option('effects','仅音效')+option('mute','静音'));
+}
+function chooseAudio(mode){
+  silence();voiceWarned=false;
+  soundOn=mode!=='mute';voiceOn=mode==='voice';
+  try{localStorage.setItem(soundKey,mode)}catch{}
+  closeDialog();unlockSound();render();
+  if(voiceOn)announceWord('八万');
+  else if(soundOn){fx('turn');toast('仅音效')}
+  else toast('已静音');
+}
 function unlockSound(){
   if(!soundOn)return;
   try{
@@ -1675,7 +1753,7 @@ function fx(kind){
   }catch{}
 }
 function soundButton(){
-  return btn('sound','<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="'+(soundOn?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 9l6 6m0-6-6 6')+'"/></svg>','roundBtn','aria-label="'+(soundOn?'关闭音效':'开启音效')+'" aria-pressed="'+soundOn+'"');
+  return btn('sound','<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="'+(soundOn?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 9l6 6m0-6-6 6')+'"/></svg>','roundBtn','aria-label="声音设置" aria-pressed="'+soundOn+'"');
 }
 function pongInfo(v,i,t){
   const x=v.game.m[i].find(m=>m.t===t&&(m.k==='p'||m.k==='b'));
@@ -1701,12 +1779,21 @@ function updateCues(v){
   const id=v.stamp.id,key=id+'/'+g.n+'/'+v.phase;
   if(frameKey!==key){
     const fresh=id!==lastRound;
-    if(fresh){bannerUntil=0;lastPublic=0}
+    if(fresh){silence();bannerUntil=0;lastPublic=0}
+    const live=!fresh&&room.quietView!==v&&!room.lost&&!document.hidden;
+    if(!live||g.log.length<lastPublic)silence();
+    if(live&&g.log.length>lastPublic){
+      // Multiple ron claims become public together at settlement.
+      const moves=g.log.slice(lastPublic);
+      if(v.phase==='over'&&g.out?.wins)announceWord('胡');
+      else if(moves.length===1)announceWord(callName(moves[0]));
+      else if(v.phase==='over'&&g.out?.w>=0)announceWord('自摸');
+    }
     const a=g.log[g.log.length-1];
     if(v.phase==='over'){
-      if(!fresh&&g.out.w>=0)fx('win');
+      if(live&&g.out.w>=0)fx('win');
     }else{
-      if(a&&g.log.length>lastPublic&&(!fresh||g.n<3)){
+      if(live&&a&&g.log.length>lastPublic){
         const [i,k,t]=a;
         if(['d','p','a','b','k'].includes(k))fx(k);
         if(k==='p'){
@@ -1714,8 +1801,8 @@ function updateCues(v){
           bannerUntil=Date.now()+2900;
         }
       }
-      if(g.turn===v.me&&g.stage==='play')fx('turn');
-      if(g.stage==='ask'&&g.turn===v.me)fx('turn');
+      if(live&&g.turn===v.me&&g.stage==='play')fx('turn');
+      if(live&&g.stage==='ask'&&g.turn===v.me)fx('turn');
     }
     lastPublic=g.log.length;lastRound=id;frameKey=key;lastSecond=-1;
   }
@@ -1949,10 +2036,12 @@ async function clickButton(b){
   const d=b.dataset,v=room?.v;
   switch(d.do){
     case 'close':closeDialog();break;
-    case 'sound':
-      soundOn=!soundOn;try{sessionStorage.setItem('nf-sound',soundOn?'on':'off')}catch{}
-      if(soundOn){unlockSound();fx('turn')}
-      render();toast(soundOn?(audioBus?'音效已开启':'当前窗口不支持音效'):'已静音');break;
+    case 'sound':voiceSettings();break;
+    case 'audioMode':chooseAudio(d.mode);break;
+    case 'sampleVoice':
+      silence();voiceWarned=false;
+      if(speaker){calls.push('八万','碰','杠','胡');nextCall()}
+      break;
     case 'rules':rules();break;
     case 'fair':fair();break;
     case 'random':nickname=rollName();$('#nickname').value=nickname;break;
@@ -2019,9 +2108,10 @@ document.addEventListener('keydown',ev=>{
 });
 window.addEventListener('online',()=>room?.wake());
 window.addEventListener('focus',()=>room?.wake());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){room?.wake();if(audioBus)unlockSound();clockPulse()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){silence();if(room&&!room.host)room.skipCalls=true}else{room?.wake();if(audioBus)unlockSound();clockPulse()}});
 window.addEventListener('pageshow',ev=>{if(ev.persisted&&room?.stopped)location.reload()});
 window.addEventListener('pagehide',()=>{
+  silence();
   if(room&&!room.bots){room.stop();releaseSeat(active,false)}
 });
 bootArt();
