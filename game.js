@@ -1,6 +1,7 @@
 (function startNanfeng(){
 /* 南风雀馆 | 广东做牌，四人做牌，2 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
 'use strict';
+const preview=/\/test\/?(?:index\.html)?$/.test(globalThis.location?.pathname||'');
 const seq = (n,fn)=>Array.from({length:n},(_,i)=>fn(i)), four=fn=>seq(4,fn);
 const SUITS='万筒条', WINDS='东南西北', DIG='一二三四五六七八九', HONORS=['东风','南风','西风','北风','红中','发财','白板'];
 const tileName=t=>t<27 ? DIG[t%9]+SUITS[t/9|0] : HONORS[t-27];
@@ -674,7 +675,7 @@ class Channel{
   async start(){
     this.openTime=Date.now();this.group=await aes(await digest('nf-v1/join/'+this.room));
     this.private=await crypto.subtle.importKey('jwk',this.identity.key,ec,false,['deriveBits']);
-    const topic='nanfeng/v1/'+(await sha('nf-v1/room/'+this.room)).slice(0,36);
+    const topic=(preview?'nanfeng/test/v1/':'nanfeng/v1/')+(await sha('nf-v1/room/'+this.room)).slice(0,36);
     if(this.closed)return;
     const rx=this.rx=(string,remote=true,peer=null)=>{if(typeof string!=='string'||string.length>65536||this.closed)return;
       this.incoming=this.incoming.then(()=>this.decode(string,remote,peer)).catch(()=>{});};
@@ -1163,7 +1164,8 @@ function standalone(){
     .replace(/<script src="[^"]+"[\s\S]*?<\/script>\s*<script id="game-code"[^>]*><\/script>/,
       ()=>'<script>'+createRanks.toString()+'\n('+startNanfeng.toString()+')();</scr'+'ipt>');
 }
-const sessionKey='nanfeng/v7/'+(joinCode||'default');
+if(preview)document.title='【测试版】'+document.title;
+const sessionKey='nanfeng/v7/'+(preview?'test/':'')+(joinCode||'default');
 
 const line=(...xs)=>xs.join('<span class="sep">·</span>');
 const btn=(act,html,cls='flat',extra='')=>'<button type="button" class="'+cls+'" data-do="'+act+'" '+extra+'>'+html+'</button>';
@@ -1205,8 +1207,8 @@ function home(skipInvite=false){
   document.body.classList.remove('playing');
   main.innerHTML=`<section class="screen home">
   ${band('<div class="brand">'+icon('lotus',28)+'广东麻将</div>')}
-  <div class="homeBody">${hero()}<h1>南风雀馆<span class="seal">粤</span></h1>
-  <div class="subhead">四人做牌 · 2 番起可吃胡</div>
+  <div class="homeBody">${hero()}<h1>南风雀馆<span class="seal">${preview?'测':'粤'}</span></h1>
+  <div class="subhead">${preview?'测试版 · ':''}四人做牌 · 2 番起可吃胡</div>
   <div class="homeForm"><div class="entry">${icon('user',20)}<label for="nickname">昵称</label><input aria-label="昵称" id="nickname" value="${e(nickname)}" maxlength="8" placeholder="输入昵称" autocomplete="off">${iconBtn('random','dice','随机昵称')}</div>
   ${invited?'<div class="pair">'+btn('accept',icon('enter',22)+'加入好友牌桌','gold')+'</div><p class="note" style="margin-top:12px">已带入口令 · '+e(joinCode.slice(-5))+'</p>'+btn('other','其他牌桌','practice flat')
   :'<div class="pair">'+btn('create',icon('plus',23)+'创建牌桌','gold')+btn('join',icon('enter',22)+'加入牌桌','secondary')+'</div>'+btn('practice',icon('bot',19)+'单人试玩','practice flat')}
