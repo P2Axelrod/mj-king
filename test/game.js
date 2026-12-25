@@ -1403,7 +1403,7 @@ function home(skipInvite=false){
     joinCode='';
     if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
   }
-  silence();clearInterval(clockTimer);frameKey=lastRound="";
+  silence();pauseMusic(true);clearInterval(clockTimer);frameKey=lastRound="";
   if(!nickname)nickname=rollName();
   const invited=!skipInvite&&validCode(joinCode);
   document.body.classList.remove('playing');
@@ -1583,7 +1583,7 @@ function waiting(v){
 function rules(){
   dialog('rules','本桌玩法',`<h3>广东鸡平胡 · 2 番起可吃胡</h3>
   <p>共 136 张，万、筒、条和东南西北中发白各 4 张。无花牌、无百搭，不买马。首局随机定庄，庄家 14 张先打，闲家 13 张，按逆时针轮流摸打。</p>
-  <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可试听中文报牌、只留音效或静音。出牌报牌名，碰、杠、胡和自摸报动作。</p>
+  <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可调整背景音乐、试听中文报牌或静音。出牌报牌名，碰、杠、胡和自摸报动作。</p>
   <h3>出牌与碰杠</h3><p>点一张手牌选中，再点一次或点「出牌」打出。系统自动摸牌，新摸的牌放在最后。点牌河可以放大查看已出的牌。碰了必须先打牌。可明杠、暗杠、补杠，杠后从牌尾补一张。不吃顺子，不抢杠胡。别家出牌时，吃胡优先于碰杠。只有本人看到操作提示，选「过」不记入公开牌谱。</p>
   <h3>杠牌计分</h3><div class="rules"><div>暗杠 · 其他三家各付 2 分<b>得 6 分</b></div><div>补杠 · 其他三家各付 1 分<b>得 3 分</b></div><div>明杠 · 仅点杠者付 3 分<b>得 3 分</b></div></div>
   <p>开杠后立即记分，多次杠可累加。若流局，本局杠分全部退回。碰牌不计分。</p>
@@ -1659,6 +1659,76 @@ try{
   const mode=localStorage.getItem(soundKey);
   if(mode){soundOn=mode!=='mute';voiceOn=mode==='voice'}
 }catch{}
+// 茶楼小憩 · original instrumental loop. One decoded buffer per page.
+const musicKey=soundKey+'-music';
+let musicOn=true,musicVolume=30,musicBuffer=null,musicSource=null,musicGain=null;
+let musicStart=0,musicOffset=0,musicLoading=false,musicFailed=false;
+try{
+  const pref=JSON.parse(localStorage.getItem(musicKey));
+  if(pref){
+    musicOn=pref.on!==false;
+    if(Number.isFinite(pref.level))musicVolume=Math.max(0,Math.min(100,pref.level));
+  }
+}catch{}
+function saveMusic(){
+  try{localStorage.setItem(musicKey,str({on:musicOn,level:musicVolume}))}catch{}
+}
+function mixMusic(){
+  if(!musicGain)return;
+  const gain=musicGain.gain,now=musicGain.context.currentTime;
+  gain.cancelScheduledValues(now);
+  gain.setTargetAtTime(musicVolume/100*(reading ? .18 : 1),now,reading ? .025 : .22);
+}
+function pauseMusic(reset=false){
+  if(musicSource){
+    musicOffset=(musicSource.context.currentTime-musicStart)%musicBuffer.duration;
+    musicSource.stop();musicSource.disconnect();musicGain.disconnect();
+    musicSource=musicGain=null;
+  }
+  if(reset)musicOffset=0;
+}
+function musicURL(){
+  return document.querySelector('meta[name="nf-track"]')?.content||'./teahouse.mp3';
+}
+async function syncMusic(){
+  if(!musicOn||!soundOn||document.hidden||room?.v?.phase!=='game'||room.failed){
+    pauseMusic();return;
+  }
+  if(!audioBus||musicLoading||musicFailed)return;
+  if(musicSource&&musicSource.context===audioBus)return;
+  pauseMusic();
+  if(!musicBuffer){
+    musicLoading=true;
+    try{
+      const response=await fetch(musicURL());
+      if(!response.ok)throw Error('music');
+      musicBuffer=await audioBus.decodeAudioData(await response.arrayBuffer());
+    }catch{musicFailed=true}
+    finally{musicLoading=false}
+    if(!musicFailed)syncMusic();
+    return;
+  }
+  try{
+    const src=audioBus.createBufferSource(),gain=audioBus.createGain();
+    src.buffer=musicBuffer;src.loop=true;
+    gain.gain.value=0;src.connect(gain);gain.connect(audioBus.destination);
+    musicStart=audioBus.currentTime-musicOffset;
+    src.start(0,musicOffset);
+    musicSource=src;musicGain=gain;mixMusic();
+  }catch{musicFailed=true}
+}
+function musicPanel(){
+  return '<h3>背景音乐 · 茶楼小憩</h3>'+
+    btn('music',musicFailed?'重新加载音乐':musicOn?'关闭背景音乐':'开启背景音乐','soft full','aria-pressed="'+musicOn+'"')+
+    '<label style="display:flex;align-items:center;gap:12px;margin:16px 0">音量<input id="musicLevel" aria-label="背景音乐音量" type="range" min="0" max="100" value="'+musicVolume+'" style="min-width:0;flex:1;accent-color:#efcc8a"><output id="levelText">'+musicVolume+'%</output></label>'+
+    '<p class="note">'+(!soundOn?'全部静音中，选择下方声音模式即可恢复。':'报牌时自动降低音乐音量。')+'</p><hr><h3>报牌与音效</h3>';
+}
+document.addEventListener('input',ev=>{
+  if(ev.target.id!=='musicLevel')return;
+  musicVolume=ev.target.valueAsNumber;
+  $('#levelText').textContent=musicVolume+'%';
+  mixMusic();saveMusic();
+});
 function callName([,kind,t]){
   if(kind==='d')return Number.isInteger(t)&&t>=0&&t<34?tileName(t):'';
   switch(kind){
@@ -1671,7 +1741,7 @@ function callName([,kind,t]){
 }
 function silence(){
   calls.length=0;clearTimeout(speechTimer);
-  if(reading){reading=null;try{speaker.cancel()}catch{}}
+  if(reading){reading=null;mixMusic();try{speaker.cancel()}catch{}}
 }
 function speechUnavailable(){
   if(!voiceWarned){toast('语音未能播放，请检查普通话语音包或换用系统浏览器');voiceWarned=true}
@@ -1688,13 +1758,13 @@ function nextCall(){
     u.lang=voice?.lang||'zh-CN';u.rate=1.08;u.volume=1;
     const finish=failed=>{
       if(reading!==u)return;
-      reading=null;clearTimeout(speechTimer);
+      reading=null;mixMusic();clearTimeout(speechTimer);
       if(failed){try{speaker.cancel()}catch{}speechUnavailable()}
       nextCall();
     };
     u.onend=()=>finish(false);u.onerror=()=>finish(true);
     speechTimer=setTimeout(()=>finish(true),2600);
-    speaker.speak(u);
+    mixMusic();speaker.speak(u);
   }catch{silence();speechUnavailable()}
 }
 function announceWord(word){
@@ -1706,11 +1776,11 @@ function announceWord(word){
 function voiceSettings(){
   const mode=!soundOn?'mute':voiceOn&&speaker?'voice':'effects';
   const option=(id,name)=>btn('audioMode',(mode===id?'✓ ':'')+name,mode===id?'gold full':'soft full','data-mode="'+id+'"');
-  dialog('sound','声音设置',
+  dialog('sound','声音设置',musicPanel()+
     (speaker?'<p>用设备的中文语音报牌。暗杠只报「杠」，过牌不播报。</p>'+
       btn('sampleVoice','试听「八万、碰、杠、胡」','flat accent')+option('voice','语音报牌和音效'):
       '<p class="warn">当前浏览器不支持语音报牌，可换用系统浏览器。</p>')+
-    option('effects','仅音效')+option('mute','静音'));
+    option('effects','仅音效（不报牌）')+option('mute','全部静音'));
 }
 function chooseAudio(mode){
   silence();voiceWarned=false;
@@ -1728,6 +1798,7 @@ function unlockSound(){
     if(!AudioAPI)return;
     if(!audioBus||audioBus.state==='closed')audioBus=new AudioAPI();
     if(audioBus.state!=='running')audioBus.resume().catch(()=>{});
+    syncMusic();
   }catch{}
 }
 function fx(kind){
@@ -1965,6 +2036,7 @@ function render(){
   const sig=v?.stamp?.id+'-'+v?.game?.n;
   if(sig!==selectedAt){selected=-1;selectedAt=sig}
   const playing=phase==='game'&&!room.failed;
+  syncMusic();
   document.body.classList.toggle('playing',playing);
   if(!v||room.failed||['commit','open'].includes(phase)){
     if(popup&&['hands','records','audit','river'].includes(popup))closeDialog();
@@ -1997,11 +2069,22 @@ function makeInvitation(code){
   return standalone().replace(/<meta name="room" content="[^"]*">/,'<meta name="room" content="'+code+'">')
     .replace('<div id="fileInvite"></div>','<div id="fileInvite" style="border:1px solid #efcc8a66;border-radius:14px;padding:14px"><p>本桌口令 · 仅发给同桌好友</p><code style="display:block;font-size:16px;overflow-wrap:anywhere;color:#f5d396;-webkit-user-select:text;user-select:text">'+code+'</code></div>');
 }
-function exportInvitation(){
+async function exportInvitation(){
   if(!room?.host||room.bots)return;
   const code=room.data.room;
   let html;try{html=makeInvitation(code)}catch{toast('无法打包样式，请分享网页和牌桌口令');return}
   if(!html.includes('name="room" content="'+code+'"')){toast('请把原网页和口令一起发给好友');return}
+  if(!document.querySelector('meta[name="nf-track"]')){
+    try{
+      const response=await fetch(musicURL());
+      if(!response.ok)throw Error();
+      const blob=await response.blob();
+      const url=await new Promise((resolve,reject)=>{
+        const file=new FileReader();file.onload=()=>resolve(file.result);file.onerror=reject;file.readAsDataURL(blob);
+      });
+      html=html.replace('</head>',()=>'<meta name="nf-track" content="'+url+'"></head>');
+    }catch{/* Invitations remain usable if the optional music is unavailable. */}
+  }
   const u=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
   const a=document.createElement('a');a.download='南风雀馆-入座-'+code.slice(-5)+'.html';a.href=u;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),65000);
   toast('请把下载的邀请文件发给三位好友');
@@ -2037,6 +2120,9 @@ async function clickButton(b){
   switch(d.do){
     case 'close':closeDialog();break;
     case 'sound':voiceSettings();break;
+    case 'music':
+      musicOn=musicFailed||!musicOn;musicFailed=false;
+      saveMusic();syncMusic();voiceSettings();break;
     case 'audioMode':chooseAudio(d.mode);break;
     case 'sampleVoice':
       silence();voiceWarned=false;
@@ -2108,10 +2194,10 @@ document.addEventListener('keydown',ev=>{
 });
 window.addEventListener('online',()=>room?.wake());
 window.addEventListener('focus',()=>room?.wake());
-document.addEventListener('visibilitychange',()=>{if(document.hidden){silence();if(room&&!room.host)room.skipCalls=true}else{room?.wake();if(audioBus)unlockSound();clockPulse()}});
-window.addEventListener('pageshow',ev=>{if(ev.persisted&&room?.stopped)location.reload()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){silence();pauseMusic();if(room&&!room.host)room.skipCalls=true}else{room?.wake();if(audioBus)unlockSound();clockPulse()}});
+window.addEventListener('pageshow',ev=>{if(ev.persisted&&room?.stopped)location.reload();else syncMusic()});
 window.addEventListener('pagehide',()=>{
-  silence();
+  silence();pauseMusic();
   if(room&&!room.bots){room.stop();releaseSeat(active,false)}
 });
 bootArt();
