@@ -1,5 +1,5 @@
 function createRanks(){
-  const key='nanfeng/rank/v1';
+  const key=/\/test\/?(?:index\.html)?$/.test(globalThis.location?.pathname||'')?'nanfeng/test/rank/v1':'nanfeng/rank/v1';
   let memory={rows:[],ids:[]}, temporary=false;
   function read(){
     if(!temporary)try{
