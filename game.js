@@ -531,9 +531,9 @@ class Relay{
 }
 const ec={name:'ECDH',namedCurve:'P-256'};
 async function generateID(){
-  const keys=await crypto.subtle.generateKey(ec,true,['deriveBits']);
+  const keys=await crypto.subtle.generateKey(ec,false,['deriveBits']);
   return {pub:b64(new Uint8Array(await crypto.subtle.exportKey('raw',keys.publicKey))),
-    key:await crypto.subtle.exportKey('jwk',keys.privateKey)};
+    key:keys.privateKey};
 }
 async function aes(raw){return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])}
 async function seal(key,data){
@@ -674,7 +674,7 @@ class Channel{
   }
   async start(){
     this.openTime=Date.now();this.group=await aes(await digest('nf-v1/join/'+this.room));
-    this.private=await crypto.subtle.importKey('jwk',this.identity.key,ec,false,['deriveBits']);
+    this.private=this.identity.key;
     const topic=(preview?'nanfeng/test/v1/':'nanfeng/v1/')+(await sha('nf-v1/room/'+this.room)).slice(0,36);
     if(this.closed)return;
     const rx=this.rx=(string,remote=true,peer=null)=>{if(typeof string!=='string'||string.length>65536||this.closed)return;
@@ -872,7 +872,7 @@ class Session{
     this.notice(fork?'网络恢复，已切换牌谱，部分操作已回退':'已同步新房主');
     return true;
   }
-  persist(){if(!this.stopped&&!this.bots){this.data.pending=this.pending;this.hooks.save(this.data)}}
+  persist(){if(!this.stopped&&!this.dead&&!this.bots){this.lastSave=Date.now();this.data.pending=this.pending;this.hooks.save(this.data)}}
   change(){if(!this.stopped)this.hooks.change(this)}
   issue(reason){this.failed=reason;this.change()}
   notice(x){if(!this.stopped)this.hooks.notice(x)}
@@ -902,6 +902,7 @@ class Session{
   status(){
     if(this.dead||this.stopped)return;
     const now=Date.now();
+    if(!this.lost&&now-this.lastSave>300000)this.persist();
     if(this.eligible&&!this.failed)this.serial(()=>this.campaign());
     if(!this.host&&now-(this.lastHost||this.started)>1500&&now-(this.lastRepair||0)>2600){
       this.lastRepair=now;this.wake(!!this.lastHost||!!this.data.hostID);
@@ -1146,7 +1147,7 @@ const main=$('#main'),overlay=$('#overlay');
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const hostPage=globalThis.location?.protocol==='https:'?location.origin+location.pathname:'';
 const fragment=(globalThis.location?.hash||'').slice(1).replace(/^room=/,'');
-const joinCode=validCode(fragment)?fragment:$('meta[name=room]').content;
+let joinCode=validCode(fragment)?fragment:$('meta[name=room]').content;
 function tableURL(key){return hostPage&&validCode(key)?hostPage+'#room='+key:''}
 window.addEventListener('hashchange',()=>{
  if(room||joining){
@@ -1192,15 +1193,127 @@ function closeDialog(){
   overlay.innerHTML='';main.inert=false;popup='';
   if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
 }
+// A record is scoped to a room. The room secret and the entire game stay
+// inside the ciphertext. Neither CryptoKey can be exported as raw bytes.
+const DAY=86400000, vaultName='nf-return-v1-'+(preview?'test':'live');
+let db=null,seatRows=[],active=null;
+const roomId=code=>sha(vaultName+'/'+code);
+function storageWarning(){
+  stickyError='浏览器未能保存座位，请保持本页打开。';
+  toast(stickyError);
+}
+function transaction(mode,fn){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('rooms',mode);
+    tx.onabort=()=>reject(tx.error);
+    const req=fn(tx.objectStore('rooms'));
+    tx.oncomplete=()=>resolve(req?.result);
+  });
+}
+async function openVault(){
+  if(!globalThis.indexedDB||!navigator.locks||!globalThis.crypto?.subtle)return;
+  db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open(vaultName,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('rooms',{keyPath:'id'});
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+  db.onversionchange=()=>{db.close();db=null};
+}
+async function listSeats(){
+  seatRows=[];
+  if(!db)return;
+  const rows=[];
+  await transaction('readwrite',store=>{
+    const cursor=store.openCursor();
+    cursor.onsuccess=()=>{
+      const p=cursor.result;
+      if(!p)return;
+      const {id,until,label}=p.value;
+      if(until>Date.now()&&/^[0-9a-f]{64}$/.test(id))rows.push({id,until,label});
+      else p.delete();
+      p.continue();
+    };
+  });
+  seatRows=rows.sort((a,b)=>b.until-a.until);
+}
+async function claim(id){
+  if(!db)return null;
+  return new Promise((resolve,reject)=>{
+    navigator.locks.request(vaultName+id,{ifAvailable:true},lock=>{
+      if(!lock){reject(Error('这桌已在另一个标签页打开，请先关闭或暂离该页面。'));return}
+      return new Promise(release=>resolve({id,release,queue:Promise.resolve()}));
+    }).catch(reject);
+  });
+}
+async function readSeat(a){
+  const row=await transaction('readonly',store=>store.get(a.id));
+  if(!row)return null;
+  if(!(row.until>Date.now())){
+    await transaction('readwrite',store=>store.delete(a.id));
+    return null;
+  }
+  const d=await openSeal(row.key,row.box);
+  if(!validCode(d.room)||await roomId(d.room)!==a.id||row.privateKey.extractable||
+     row.privateKey.type!=='private'||row.key.extractable)throw Error('本机座位记录无效');
+  a.key=row.key;
+  d.identity.key=row.privateKey;
+  // Never replay an unconfirmed decision after closing the page.
+  d.pending=null;
+  return d;
+}
 function localSave(d){
-  try{sessionStorage.setItem(sessionKey,str(d))}catch{if(!stickyError){stickyError='当前浏览器无法保留座位，牌局中请勿刷新。';toast(stickyError)}}
+  const a=active;
+  if(!a||a.closing||room?.dead||(!d.state&&!d.v))return;
+  const {identity,...rest}=d;
+  const snapshot=clone({...rest,identity:{pub:identity.pub}});
+  const until=Date.now()+DAY,label=d.room.slice(-5);
+  a.queue=a.queue.then(async()=>{
+    a.key??=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const box=await seal(a.key,snapshot);
+    await transaction('readwrite',store=>store.put({id:a.id,label,until,box,key:a.key,privateKey:identity.key}));
+    a.saved=true;
+    try{sessionStorage.setItem(vaultName,a.id)}catch{}
+  }).catch(()=>{a.saved=false;storageWarning()});
 }
-function getSave(){
-  try{const d=JSON.parse(sessionStorage.getItem(sessionKey));if(validCode(d?.room)&&d?.identity?.key)return d}catch{}return null;
+async function releaseSeat(a,erase){
+  if(!a)return;
+  a.closing=true;
+  await a.queue;
+  try{
+    if(erase){
+      await transaction('readwrite',store=>store.delete(a.id));
+      try{if(sessionStorage.getItem(vaultName)===a.id)sessionStorage.removeItem(vaultName)}catch{}
+    }
+  }catch{toast('清除本机座位失败，请清除本站数据。')}
+  finally{a.release();if(a===active)active=null}
 }
-function forget(){try{sessionStorage.removeItem(sessionKey)}catch{}}
-const hooks={save:localSave,notice:toast,change:s=>{if(s===room)render()}};
+const hooks={save:localSave,notice:toast,change:s=>{
+  if(s!==room)return;
+  if(s.dead&&active&&!active.closing)releaseSeat(active,true);
+  render();
+}};
+function resumeButtons(){
+  const rows=seatRows.filter(x=>x.until>Date.now());
+  if(!rows.length)return '';
+  return rows.map(({id,label})=>'<div class="pair">'+
+    btn('resume','返回牌局 · '+e(label),'gold','data-id="'+id+'"')+
+    btn('removeSeat','清除座位','soft','data-id="'+id+'"')+'</div>').join('')+
+    '<p class="note">仅限此浏览器 · 最近保存后 24 小时内可返回</p>';
+}
+async function clearSeat(id){
+  closeDialog();
+  try{
+    const a=await claim(id);
+    await releaseSeat(a,true);
+    await listSeats();home(true);
+  }catch(err){toast(err.message)}
+}
 function home(skipInvite=false){
+  if(skipInvite&&joinCode){
+    joinCode='';
+    if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
+  }
   clearInterval(clockTimer);frameKey=lastRound="";
   if(!nickname)nickname=rollName();
   const invited=!skipInvite&&validCode(joinCode);
@@ -1209,7 +1322,7 @@ function home(skipInvite=false){
   ${band('<div class="brand">'+icon('lotus',28)+'广东麻将</div>')}
   <div class="homeBody">${hero()}<h1>南风雀馆<span class="seal">${preview?'测':'粤'}</span></h1>
   <div class="subhead">${preview?'测试版 · ':''}四人做牌 · 2 番起可吃胡</div>
-  <div class="homeForm"><div class="entry">${icon('user',20)}<label for="nickname">昵称</label><input aria-label="昵称" id="nickname" value="${e(nickname)}" maxlength="8" placeholder="输入昵称" autocomplete="off">${iconBtn('random','dice','随机昵称')}</div>
+  <div class="homeForm">${resumeButtons()}<div class="entry">${icon('user',20)}<label for="nickname">昵称</label><input aria-label="昵称" id="nickname" value="${e(nickname)}" maxlength="8" placeholder="输入昵称" autocomplete="off">${iconBtn('random','dice','随机昵称')}</div>
   ${invited?'<div class="pair">'+btn('accept',icon('enter',22)+'加入好友牌桌','gold')+'</div><p class="note" style="margin-top:12px">已带入口令 · '+e(joinCode.slice(-5))+'</p>'+btn('other','其他牌桌','practice flat')
   :'<div class="pair">'+btn('create',icon('plus',23)+'创建牌桌','gold')+btn('join',icon('enter',22)+'加入牌桌','secondary')+'</div>'+btn('practice',icon('bot',19)+'单人试玩','practice flat')}
   ${btn('rank','积分榜','practice flat accent')}<div id="homeError" class="error" hidden></div></div></div>${footer()}</section>`;
@@ -1222,21 +1335,68 @@ function friendlyName(){
   nickname=cleanName($('#nickname')?.value||nickname)||rollName();
   if($('#nickname'))$('#nickname').value=nickname;return nickname;
 }
-async function connect(code='',practice=false,saved=null){
+async function connect(code='',practice=false,id='',legacy=null){
   if(joining||room)return;
   joining=true;stickyError='';selected=-1;checkData=null;lastCache=null;
   try{
+    let saved=legacy;
+    if(!practice&&db&&(id||code)){
+      active=await claim(id||await roomId(code));
+      saved=await readSeat(active)||legacy;
+      if(!saved&&id)throw Error('座位已过期或被清除，请重新入座。');
+    }
     if(saved)nickname=saved.name;
     room=saved?new Session(saved,hooks):await Session.create({room:code,bots:practice,name:friendlyName()},hooks);
+    if(!practice&&db&&!active)active=await claim(await roomId(room.data.room));
     closeDialog();openDate=Date.now();render();await room.start();
+    if(!practice&&!active)storageWarning();
+    if(active)await active.queue;
+    if(saved&&room&&!room.dead)toast('已恢复本机座位，正在同步牌桌');
   }catch(err){
     if(room){room.stop();room=null}
-    closeDialog();home();$('#homeError').hidden=false;$('#homeError').textContent=err?.message||'本浏览器不支持联机。请用支持脚本及联网的浏览器打开文件。';
+    await releaseSeat(active,false);
+    closeDialog();home();$('#homeError').hidden=false;$('#homeError').textContent=err?.message||'连接失败，请重试。';
   }finally{joining=false}
 }
-async function exitGame(){
-  if(!room)return;
-  const old=room;room=null;closeDialog();forget();home(true);await old.leave();
+async function exitGame(temporary=false){
+  if(!room||joining)return;
+  const old=room,a=active;
+  joining=true;
+  try{
+    if(temporary){
+      if(!a||old.dead||a.closing)return;
+      old.persist();await a.queue;
+      if(!a.saved||old.dead||a.closing){toast('座位未保存，请保留此页面。');return}
+      old.stop();
+    }
+    room=null;closeDialog();
+    await Promise.all([releaseSeat(a,!temporary),temporary?null:old.leave()]);
+    try{sessionStorage.removeItem(vaultName)}catch{}
+    await listSeats().catch(()=>{});
+    home(true);
+  }finally{joining=false}
+}
+async function bootSeats(){
+  try{await openVault();await listSeats()}catch{db=null}
+  let reloadId='',legacy=null;
+  try{
+    if(performance.getEntriesByType('navigation')[0]?.type==='reload')reloadId=sessionStorage.getItem(vaultName);
+    const raw=sessionStorage.getItem(sessionKey);
+    if(raw){
+      sessionStorage.removeItem(sessionKey);
+      const d=JSON.parse(raw);
+      if(validCode(d?.room)&&d.identity?.key){
+        d.identity.key=await crypto.subtle.importKey('jwk',d.identity.key,ec,false,['deriveBits']);
+        legacy=d;
+      }
+    }
+  }catch{}
+  const code=validCode(joinCode)?joinCode:'';
+  const id=code&&db?await roomId(code):reloadId;
+  if(seatRows.some(x=>x.id===id))return connect(code,false,id);
+  if(legacy)return connect(legacy.room,false,'',legacy);
+  home();
+  if(!db&&globalThis.crypto?.subtle)toast('当前浏览器不支持关闭页面后返回牌局');
 }
 function connectionText(){
   if(!room||room.bots)return '';
@@ -1297,7 +1457,7 @@ function networkNote(){
     const full=!room.host||room.net.direct.count===room.guests.filter(Boolean).length;
     return '<p class="note">'+e(stickyError||(full?'已入座的好友与房主直连。请保持页面打开。':'部分好友已直连，点网络状态查看各家线路。'))+'</p>';
   }
-  const info=room.net?.joined?'通过加密消息同步，掉线后请保留原标签页。':slow?
+  const info=room.net?.joined?(active?.saved?'已保留座位，可在同一浏览器返回牌局。':'通过加密消息同步，请保持页面打开。'):slow?
     '公网中转暂未连通，正在自动重试。请换网络或用系统浏览器打开，检查是否允许安全 WebSocket 连接。':'正在连接公共中转，请保持本页打开。';
   return '<p class="note '+(slow&&!room.net?.joined?'warn':'')+'">'+e(stickyError||info)+'</p>';
 }
@@ -1342,13 +1502,13 @@ function rules(){
   <h3>本桌牌型表 · ${Object.keys(FAN).length} 项</h3><p>点开查看条件。同一手有多种拆法时，按最高番的拆法结算。刻子包括杠，暗杠不破门前清。</p>
   ${[1,2,4,8].map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番　'+['','基础牌型','做牌与特殊时机','','进阶牌型','','','','最高基础番'][n]+' · '+rows.length+' 项</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
   <p><b class="accent">自摸翻倍</b>，其余三家各付翻倍后的分数。1、2、4、8 番自摸分别按 2、4、8、16 番结算。杠上开花等特殊牌型也只翻一次，杠分不翻倍。</p><p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
-  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。短暂断线会重试，也可点顶部网络状态重新连接。允许标签页存储时可在原标签页刷新恢复。关掉标签页可能丢失座位。</p>
+  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
 }
 function fair(){
   dialog('fair','洗牌与验牌',`<h3>四家各出一份随机数</h3><p>每局由四个浏览器分别生成随机数。先公开各自的 SHA-256 摘要，四份固定后再把随机数交给房主网页。房主按座次合并，使用 Fisher–Yates 算法洗牌，通过拒绝采样选取交换位置。分数、玩家昵称和输赢都不参与洗牌。</p>
   <h3>边打边留记录</h3><p>开局时各家留存牌墙摘要，局中记录自己看到的手牌。结算后公开四份随机数和牌谱，网页会重算牌墙，按顺序还原摸打，核对手牌与结果。</p>
-  <h3>熟人局的边界</h3><p>为支持单人接管，每位玩家的浏览器都保存完整牌局，可通过本地数据查看牌墙和他人手牌。请只和信任的好友同桌。验牌能检查已完成的牌局，无法阻止房主查看本机数据或中途关桌。试玩的四份随机数均由当前页面生成。</p>
+  <h3>熟人局的边界</h3><p>为支持单人接管，每位玩家的浏览器都保存完整牌局。本机重连备份使用 IndexedDB 加密保存，同源脚本仍可调用本机密钥，可通过本地数据查看牌墙和他人手牌。请只和信任的好友同桌。验牌能检查已完成的牌局，无法阻止房主查看本机数据或中途关桌。试玩的四份随机数均由当前页面生成。</p>
   <h3>联机与隐私</h3><p>同一热点或 Wi-Fi 下优先尝试 WebRTC 数据直连。仅交换加密的连接信息，不使用麦克风和摄像头。直连双方可能获知彼此的网络地址。只有创建或加入好友桌才连接 EMQX 和 Mosquitto 公共测试中转，用于入座、协商和直连失败时转发牌局。消息经浏览器加密，玩家间通过加密通道同步牌局与接管消息。中转能看到网络地址、消息大小与时间，服务可能不稳定。请用昵称，邀请链接和口令只发给同桌好友。</p>
   <p class="note">网页仅在当前标签页保存本桌恢复数据，不读取手机文件、照片、通讯录、位置或麦克风。关闭标签页可能无法回桌。</p>
   <hr>${btn('close','知道了','gold full')}`,true);
@@ -1645,10 +1805,11 @@ function render(){
 }
 function exitDialog(){
   if(!room)return;
-  const active=room.v&&!['lobby','over'].includes(room.v.phase);
-  const block=!room.host&&active&&!room.failed;
-  const msg=room.bots?'退出后将结束本次试玩。':room.host?'房主退出将解散牌桌，其他三位好友也会离桌。':block?'牌局进行中，退出会丢失这个座位，碰杠胡等操作会等待本人重连。临时离开请保留当前标签页。':'确认离开这张牌桌？';
-  dialog('exit',room.host&&!room.bots?'解散牌桌':'离开牌桌','<p>'+msg+'</p><div class="pair">'+btn('close','留在牌桌','soft')+btn('quit',room.host&&!room.bots?'解散':'退出','alert')+'</div>');
+  const inProgress=room.v&&!['lobby','over'].includes(room.v.phase);
+  const block=!room.host&&inProgress&&!room.failed;
+  const msg=room.bots?'退出后将结束本次试玩。':room.host?'选择解散会清除本机座位，并通知在线好友离桌。':block?'退出会清除座位，其他玩家可能一直等你碰、杠或胡。临时离开请选择暂离。':'确认离开这张牌桌？';
+  const pause=active&&!room.dead&&room.v&&!room.bots?btn('temporary','暂离并保留座位 · 24 小时','gold full'):'';
+  dialog('exit',room.host&&!room.bots?'解散牌桌':'离开牌桌','<p>'+msg+'</p>'+pause+'<div class="pair">'+btn('close','留在牌桌','soft')+btn('quit',room.host&&!room.bots?'解散':room.bots?'退出':'退出并清除','alert')+'</div>');
 }
 function makeInvitation(code){
   if(!validCode(code))throw Error('牌桌口令无效');
@@ -1701,6 +1862,11 @@ async function clickButton(b){
     case 'rules':rules();break;
     case 'fair':fair();break;
     case 'random':nickname=rollName();$('#nickname').value=nickname;break;
+    case 'resume':connect('',false,d.id);break;
+    case 'removeSeat':
+      dialog('remove','清除本机座位？','<p>不会解散牌桌。清除后无法恢复原座位，其他玩家可能需要等待。</p><div class="pair">'+btn('close','取消','soft')+btn('erase','清除','alert','data-id="'+d.id+'"')+'</div>');break;
+    case 'erase':clearSeat(d.id);break;
+    case 'temporary':exitGame(true);break;
     case 'create':connect();break;
     case 'practice':connect('',true);break;
     case 'accept':connect(joinCode);break;
@@ -1760,11 +1926,14 @@ document.addEventListener('keydown',ev=>{
 window.addEventListener('online',()=>room?.wake());
 window.addEventListener('focus',()=>room?.wake());
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){room?.wake();if(audioBus)unlockSound();clockPulse()}});
-window.addEventListener('pageshow',ev=>{if(ev.persisted)room?.wake()});
+window.addEventListener('pageshow',ev=>{if(ev.persisted&&room?.stopped)location.reload()});
+window.addEventListener('pagehide',()=>{
+  if(room&&!room.bots){room.stop();releaseSeat(active,false)}
+});
 bootArt();
-const restored=getSave();
-if(restored)connect('',false,restored);else home();
+bootSeats();
 
 })();
+
 
 
