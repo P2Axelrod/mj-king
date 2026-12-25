@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: master
-      - name: Publish only the four static files of the checked revision
+      - name: Publish only the static files of the checked revision
         env:
           CHECKED: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -35,6 +35,11 @@ jobs:
             git show "$rev:$f" > "test/$f"
             test -s "test/$f"
           done
+          if git cat-file -e "$rev:teahouse.mp3" 2>/dev/null; then
+            git show "$rev:teahouse.mp3" > test/teahouse.mp3
+            test -s test/teahouse.mp3
+            git add -- test/teahouse.mp3
+          fi
           node --check test/game.js
           node --check test/ranks.js
           git add -- test/index.html test/style.css test/ranks.js test/game.js
