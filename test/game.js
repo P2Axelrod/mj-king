@@ -44,8 +44,8 @@ function sampleLocal(){
   return {deck,dealer:num(4),seal:''};
 }
 const ORPHANS=[0,8,9,17,18,26,27,28,29,30,31,32,33];
-// 同一份表用于算分与玩法说明。档位取最高值，不累加。
-const FAN={
+// 仅供更新前已发牌的本地存档续局与验牌。
+const OLD_FAN={
  鸡胡:[1,'四组一将，没有其他大牌型的普通胡'],平胡:[1,'四组都是顺子，另加一对将'],门前清:[1,'没有碰、明杠或补杠，允许暗杠'],断幺九:[1,'全是二至八的数牌'],缺一门:[1,'万筒条恰好用了两门'],二五八将:[1,'用二、五或八做将'],一般高:[1,'两组完全相同的顺子'],三元刻:[1,'中、发、白任一刻或杠'],门风刻:[1,'本人座风成刻或杠，庄家为东'],双暗刻:[1,'两组暗刻或暗杠'],四归一:[1,'四张相同的牌分开使用，未开杠'],
  碰碰胡:[2,'四组刻子或杠加一对将'],混一色:[2,'一门数牌加字牌'],七对:[2,'不开杠不碰，四张相同可当两对'],一条龙:[2,'同门的 123、456、789 三顺'],三色同顺:[2,'万筒条各一组相同点数的顺子'],三色同刻:[2,'三门同点数各一刻或杠'],混全带幺:[2,'每组和将都带一、九或字牌，有字也有顺子'],三暗刻:[2,'三组暗刻或暗杠，吃胡补成的刻子不算暗刻'],双龙抱:[2,'两对相同顺子，如 123、123、456、456'],金钩钓:[2,'已碰杠四组，只剩一张单吊'],双杠:[2,'开两杠后胡牌'],杠上开花:[2,'开杠后补牌立即自摸'],海底捞月:[2,'摸进最后一张牌自摸'],河底捞鱼:[2,'胡牌墙摸空后打出的最后一张牌'],
  清一色:[4,'只用一门数牌'],混碰:[4,'混一色的碰碰胡'],混七对:[4,'混一色的七对'],豪华七对:[4,'七对里有一组四张相同'],混幺九:[4,'只有一、九和字牌，数牌与字牌都有'],纯全带幺:[4,'每组和将都带一或九，有顺子且无字牌'],小三元:[4,'中发白两组刻或杠，另一种做将'],小四喜:[4,'三种风成刻或杠，另一风做将'],三风刻:[4,'三种风成刻或杠'],三杠:[4,'开三杠后胡牌'],全求人:[4,'四组都靠碰、明杠或补杠，最后吃胡单吊'],一色三同顺:[4,'同门三组相同顺子'],一色三连刻:[4,'同门三个连续点数成刻或杠'],
@@ -59,7 +59,7 @@ function splitSets(c,trip,runs,done){
   c[i]--;c[i+1]--;c[i+2]--;splitSets(c,trip,[...runs,i],done);c[i]++;c[i+1]++;c[i+2]++;
  }
 }
-function handValue(h,m=[],ctx={}){
+function legacyHandValue(h,m=[],ctx={}){
  if(h.length+3*m.length!==14)return null;
  const all=h.concat(m.flatMap(x=>Array(!x.k||x.k==='p'?3:4).fill(x.t)));
  if(all.some(t=>!Number.isInteger(t)||t<0||t>33)||count(all).some(n=>n>4))return null;
@@ -68,12 +68,12 @@ function handValue(h,m=[],ctx={}){
  const end=t=>ORPHANS.includes(t),same=(list,n)=>list.some(t=>t<27&&t%9+n<=9&&seq(n,i=>t+i).every(x=>list.includes(x)));
  let best=null;
  function offer(names){
-  const traits=[...new Set([...names,...base].filter(Boolean))].sort((a,b)=>FAN[b][0]-FAN[a][0]);
-  const value=FAN[traits[0]][0];
+  const traits=[...new Set([...names,...base].filter(Boolean))].sort((a,b)=>OLD_FAN[b][0]-OLD_FAN[a][0]);
+  const value=OLD_FAN[traits[0]][0];
   if(!best||value>best.value)best={value,traits};
   else if(value===best.value){
-   for(const x of traits)if(FAN[x][0]===value&&!best.traits.includes(x))best.traits.push(x);
-   best.traits.sort((a,b)=>FAN[b][0]-FAN[a][0]);
+   for(const x of traits)if(OLD_FAN[x][0]===value&&!best.traits.includes(x))best.traits.push(x);
+   best.traits.sort((a,b)=>OLD_FAN[b][0]-OLD_FAN[a][0]);
   }
  }
  if(ctx.event)base.push(...ctx.event);
@@ -121,10 +121,84 @@ function handValue(h,m=[],ctx={}){
    if(freq.includes(4))a.push('一色四同顺');
    else if(freq.includes(3))a.push('一色三同顺');
    else if(freq.includes(2))a.push(freq.filter(n=>n===2).length===2?'双龙抱':'一般高');
-   if(!a.includes('平胡')&&![...base,...a].some(x=>x&&FAN[x][0]>1))a.unshift('鸡胡');
+   if(!a.includes('平胡')&&![...base,...a].some(x=>x&&OLD_FAN[x][0]>1))a.unshift('鸡胡');
    offer(a);
   });
   c[p]+=2;
+ }
+ return best;
+}
+// 广东鸡平胡桌规。番和分分开保存，value 始终是单家应付分数。
+const FAN={
+ 鸡胡:[0,'普通四组一将，有顺有刻'],平胡:[1,'四组顺子，字牌也可作将'],
+ 碰碰胡:[2,'四组刻子或杠和一对将'],混一色:[2,'一门数牌和字牌'],
+ 七对:[2,'本桌保留。门清七对，四张一样可算两对'],
+ 清一色:[4,'只用一门数牌，无字牌'],混碰:[4,'混一色的碰碰胡'],混七对:[4,'本桌保留。混一色的七对'],
+ 清碰:[5,'清一色的碰碰胡'],清七对:[5,'本桌保留。清一色的七对'],
+ 混幺九:[5,'数牌一、九和字牌组成，须同时有数牌和字牌'],
+ 小三元:[5,'两组三元刻，另一种三元牌作将'],小四喜:[5,'三组风刻，第四种风作将'],
+ 字一色:[6,'全是字牌'],清幺九:[6,'全是数牌的一和九'],
+ 大三元:[6,'中、发、白各成刻或杠'],大四喜:[6,'东、南、西、北各成刻或杠'],
+ 九莲宝灯:[6,'门清同门 1112345678999，另加同门任一张'],
+ 十三幺:[6,'六种一九和七种字牌各一张，其中一种成对'],
+ 天胡:[6,'庄家起手即胡'],地胡:[6,'闲家首次摸牌自摸，此前无人碰杠'],
+ 人胡:[6,'闲家胡庄家打出的第一张牌，此前无人开杠']
+};
+function handValue(h,m=[],ctx={}){
+ if(ctx.legacy)return legacyHandValue(h,m,ctx);
+ if(h.length+3*m.length!==14)return null;
+ const all=h.concat(m.flatMap(x=>Array(x.k==='p'?3:4).fill(x.t)));
+ if(all.some(t=>!Number.isInteger(t)||t<0||t>33)||count(all).some(n=>n>4))return null;
+ const c=count(h),events=ctx.event||[],common=events.filter(k=>Object.hasOwn(FAN,k));
+ const suits=new Set(all.map(t=>Math.floor(t/9))),honors=suits.delete(3);
+ const pure=suits.size===1&&!honors,mixed=suits.size===1&&honors;
+ let best=null;
+ function score(names,sets=[]){
+   const main=[...names,...common].sort((a,b)=>FAN[b][0]-FAN[a][0])[0];
+   const base=FAN[main][0],traits=[main];
+   let fan=base;
+   if(base<4){
+     for(const t of sets){
+       if(t>=31){traits.push(tileName(t)+'刻 +1');fan++}
+       if(t===ctx.wind){traits.push('门风刻 +1');fan++}
+     }
+     if(ctx.self){traits.push('自摸 +1');fan++}
+     if(fan>5){fan=5;traits.push('封顶')}
+     for(const k of events){
+       if(Object.hasOwn(FAN,k))continue;
+       const floor=k==='河底捞鱼'?2:3;
+       if(fan<floor){fan=floor;traits.push(k+'保底 '+floor+' 番')}
+       else traits.push(k);
+     }
+   }
+   if(!best||fan>best.fan||(fan===best.fan&&base>best.baseFan))
+     best={traits,baseFan:base,fan,value:2**fan};
+ }
+ if(!m.length&&ORPHANS.every(i=>c[i])&&ORPHANS.some(i=>c[i]===2)){
+   score(['十三幺']);return best;
+ }
+ if(!suits.size)common.push('字一色');
+ if(suits.size&&all.every(t=>ORPHANS.includes(t)))common.push(honors?'混幺九':'清幺九');
+ if(!m.length&&pure){
+   const off=Math.floor(h[0]/9)*9;
+   if([3,1,1,1,1,1,1,1,3].every((n,i)=>c[off+i]>=n))common.push('九莲宝灯');
+ }
+ if(!m.length&&c.every(n=>n%2===0))score([pure?'清七对':mixed?'混七对':'七对']);
+ for(let p=0;p<34;p++)if(c[p]>=2){
+   c[p]-=2;
+   splitSets(c,[],[],(trip,runs)=>{
+     const sets=trip.concat(m.map(x=>x.t)),names=[sets.length?'鸡胡':'平胡'];
+     if(pure)names.push('清一色');
+     if(mixed)names.push('混一色');
+     if(!runs.length)names.push(pure?'清碰':mixed?'混碰':'碰碰胡');
+     const dragons=sets.filter(t=>t>=31).length,winds=sets.filter(t=>t>=27&&t<31).length;
+     if(dragons===3)names.push('大三元');
+     else if(dragons===2&&p>=31)names.push('小三元');
+     if(winds===4)names.push('大四喜');
+     else if(winds===3&&p>=27&&p<31)names.push('小四喜');
+     score(names,sets);
+   });
+   c[p]+=2;
  }
  return best;
 }
@@ -137,20 +211,22 @@ function contextFor(q,i,ron=false){
   if(last&&'akb'.includes(last[1]))event.push('杠上开花');
   if(i!==q.dealer&&!q.r[i].length&&q.m.every(a=>!a.length))event.push('地胡');
  }
- return {event,wind,known:true,ron};
+ if(q.scoring&&ron&&q.ops[0]?.[0]===q.dealer&&q.ops[0][1]==='d'&&
+    q.ops.slice(1).every(a=>a[1]==='h'||a[1]==='x'))event.push('人胡');
+ return {event,wind,known:true,ron,self:!ron,legacy:!q.scoring};
 }
 function ronValue(hand,sets,t,ctx={}){
  const f=handValue([...hand,t],sets,{...ctx,ron:true,known:true});
- return f&&f.value>=2?f:null;
+ return f&&(f.fan??f.value)>=2?f:null;
 }
-// 先取最高牌型，再对自摸翻倍一次。吃胡和杠分不参与。
+// 新规则在每种拆法内处理自摸，不能再对总分翻倍。
 function selfWin(q,i){
  const f=handValue(q.h[i],q.m[i],contextFor(q,i));
- return f && {...f,baseValue:f.value,value:f.value*2};
+ return q.scoring?f:f && {...f,baseValue:f.value,value:f.value*2};
 }
 const takeWin=(q,i)=>ronValue(q.h[i],q.m[i],q.last[1],contextFor(q,i,true));
 function newTable(deck,dealer){
-  const q={deck,dealer,h:four(()=>[]),m:four(()=>[]),r:four(()=>[]),ops:[],kongDelta:four(()=>0),lo:0,hi:136,turn:dealer,stage:'play',picked:true,last:null,out:null};
+  const q={scoring:'gd1',deck,dealer,h:four(()=>[]),m:four(()=>[]),r:four(()=>[]),ops:[],kongDelta:four(()=>0),lo:0,hi:136,turn:dealer,stage:'play',picked:true,last:null,out:null};
   for(const n of [4,4,4,1])for(let j=0;j<4;j++)for(let t=0;t<n;t++)q.h[(dealer+j)%4].push(deck[q.lo++]);
   q.h=q.h.map(sorted);q.h[dealer].push(deck[q.lo++]);return q;
 }
@@ -268,7 +344,7 @@ function seatTurn(q,viewer){
 const publicMoves=ops=>ops.filter(a=>a[1]!=='x');
 function visible(q,i,ended=!!q.out){
   const cover=(j)=>!ended&&j!==i;
-  return {dealer:q.dealer,turn:seatTurn(q,i),stage:q.stage,picked:q.picked,last:q.last,out:q.out,kongDelta:q.kongDelta,
+  return {scoring:q.scoring,dealer:q.dealer,turn:seatTurn(q,i),stage:q.stage,picked:q.picked,last:q.last,out:q.out,kongDelta:q.kongDelta,
     left:q.hi-q.lo,n:q.ops.length,r:q.r,h:q.h.map((a,j)=>cover(j)?a.length:a),
     m:q.m.map((set,j)=>set.map(x=>x.k==='a'&&cover(j)?{k:'a',t:-1,from:j}:x)),
     log:publicMoves(q.ops).filter(a=>a[1]!=='h'||ended).map(a=>a[1]==='a'&&cover(a[0])?[a[0],'a']:a),
@@ -318,6 +394,7 @@ async function verify(v,receipt){
   const w=await shuffled(z.id,z.seeds,z.prior);
   if(w.seal!==z.seal||w.dealer!==g.dealer)return {ok:false,why:'重算牌墙与开局摘要不符'};
   const q=newTable(w.deck,w.dealer);
+   if(!g.scoring)delete q.scoring;
   const check=()=>{const saved=receipt.trail[q.ops.length];return !saved||saved===trace(q.h[me],seatTurn(q,me),q.hi-q.lo,q.m[me])};
   if(!check())return {ok:false,why:'起手牌不符'};
   // 公开牌谱省略过牌。按重算的响应顺序补齐匿名的过牌，包括尾张和多响。
@@ -760,7 +837,7 @@ function waitingForPlayer(s){
   const q=s.game;
   return !s.seats[q.turn].online&&(q.stage==='ask'||options(q,q.turn).some(([k])=>k!=='d'));
 }
-const RULES_ID='nf-solo-v7';
+const RULES_ID='nf-gd-v8';
 const VERSION_NOTE='牌桌版本不同，请让房主用新版网页重新保存邀请文件，四家使用同一版。';
 const cleanName=x=>Array.from(String(x||'').trim().replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'')).slice(0,8).join('');
 const validCode=x=>/^NF-[A-Za-z0-9_-]{22}$/.test(x);
@@ -852,7 +929,7 @@ class Session{
   }
   adopt(id,x){
     const a=this.snapshot,b=x.backup,me=this.v?.me;
-    if(!a?.game||!b?.game||!x.v||a.id!==b.id||x.v.id!==a.id||
+    if(!a?.game||!b?.game||a.game.scoring!==b.game.scoring||!x.v||a.id!==b.id||x.v.id!==a.id||
        b.stamp?.id!==a.stamp.id||b.stamp.seal!==a.stamp.seal||
        b.seats?.[b.owner??0]?.id!==id||a.seats[b.owner??0]?.id!==id||
        b.seats[me]?.id!==this.data.identity.pub||x.v.me!==me||
@@ -957,7 +1034,11 @@ class Session{
         return;
       }
       if(x.t!=='sync')return;
-      if(x.rules!==RULES_ID)return this.net.send(id,{t:'stop',why:VERSION_NOTE});
+      if(x.rules!==RULES_ID){
+        // Leave a seated old client's recovery record intact during rollout.
+        if(i>=0)return;
+        return this.net.send(id,{t:'stop',why:VERSION_NOTE});
+      }
       let dirty=false;
       if(i<0){
         if(!['lobby','over'].includes(s.phase))return this.net.send(id,{t:'stop',why:'已经开局，请等本局结束后再加入。'});
@@ -998,7 +1079,12 @@ class Session{
     if(x.t==='tick'&&x.term!=null&&x.term!==this.v?.term){this.ping(true);return}
     if(x.t==='state'&&(!x.v||x.v.id!==this.data.room||x.v.rev<(this.v?.rev||0)))return;
     const back=this.lost;this.lastHost=Date.now();
-    if(x.t==='stop'){this.net.direct.close();this.dead=true;this.issue(x.why);return}
+    if(x.t==='stop'){
+      this.net.direct.close();
+      // A peer still running the previous release is not a room dissolution.
+      if(x.why===VERSION_NOTE){this.issue(VERSION_NOTE);this.stop();return}
+      this.dead=true;this.issue(x.why);return;
+    }
     if(x.t==='tick'){this.armElection();if((this.v?.rev||0)<x.rev)this.ping(true);if(back)this.change();return}
     const v=privateView(x.v),c=this.pending?.cmd;
     if(v.phase==='game'&&v.game.stage==='play'){
@@ -1321,7 +1407,7 @@ function home(skipInvite=false){
   main.innerHTML=`<section class="screen home">
   ${band('<div class="brand">'+icon('lotus',28)+'广东麻将</div>')}
   <div class="homeBody">${hero()}<h1>南风雀馆<span class="seal">${preview?'测':'粤'}</span></h1>
-  <div class="subhead">${preview?'测试版 · ':''}四人做牌 · 2 番起可吃胡</div>
+  <div class="subhead">${preview?'测试版 · ':''}广东鸡平胡 · 2 番起可吃胡</div>
   <div class="homeForm">${resumeButtons()}<div class="entry">${icon('user',20)}<label for="nickname">昵称</label><input aria-label="昵称" id="nickname" value="${e(nickname)}" maxlength="8" placeholder="输入昵称" autocomplete="off">${iconBtn('random','dice','随机昵称')}</div>
   ${invited?'<div class="pair">'+btn('accept',icon('enter',22)+'加入好友牌桌','gold')+'</div><p class="note" style="margin-top:12px">已带入口令 · '+e(joinCode.slice(-5))+'</p>'+btn('other','其他牌桌','practice flat')
   :'<div class="pair">'+btn('create',icon('plus',23)+'创建牌桌','gold')+btn('join',icon('enter',22)+'加入牌桌','secondary')+'</div>'+btn('practice',icon('bot',19)+'单人试玩','practice flat')}
@@ -1492,16 +1578,21 @@ function waiting(v){
   ${!room.failed&&!room.bots?btn('reconnect',icon('rotate',18)+'重新连接','secondary'):''}${btn('quit','返回首页','soft')}</div></section>`;
 }
 function rules(){
-  dialog('rules','本桌玩法',`<h3>四人做牌 · 2 番起可吃胡</h3>
+  dialog('rules','本桌玩法',`<h3>广东鸡平胡 · 2 番起可吃胡</h3>
   <p>共 136 张，万、筒、条和东南西北中发白各 4 张。无花牌、无百搭，不买马。首局随机定庄，庄家 14 张先打，闲家 13 张，按逆时针轮流摸打。</p>
   <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可切换音效。</p>
   <h3>出牌与碰杠</h3><p>点一张手牌选中，再点一次或点「出牌」打出。系统自动摸牌，新摸的牌放在最后。点牌河可以放大查看已出的牌。碰了必须先打牌。可明杠、暗杠、补杠，杠后从牌尾补一张。不吃顺子，不抢杠胡。别家出牌时，吃胡优先于碰杠。只有本人看到操作提示，选「过」不记入公开牌谱。</p>
   <h3>杠牌计分</h3><div class="rules"><div>暗杠 · 其他三家各付 2 分<b>得 6 分</b></div><div>补杠 · 其他三家各付 1 分<b>得 3 分</b></div><div>明杠 · 仅点杠者付 3 分<b>得 3 分</b></div></div>
   <p>开杠后立即记分，多次杠可累加。若流局，本局杠分全部退回。碰牌不计分。</p>
-  <h3>吃胡与自摸</h3><p>四组顺子或刻子（杠算一组）加一对将，也可七对或十三幺。普通胡只能自摸。接上别人打出的牌后，达到 2 番就可点「吃胡」，最后一张弃牌也能胡。每番计 1 分，牌型取最高一项，不叠加。杠分单算，不计入吃胡所需的 2 番。</p>
-  <h3>本桌牌型表 · ${Object.keys(FAN).length} 项</h3><p>点开查看条件。同一手有多种拆法时，按最高番的拆法结算。刻子包括杠，暗杠不破门前清。</p>
-  ${[1,2,4,8].map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番　'+['','基础牌型','做牌与特殊时机','','进阶牌型','','','','最高基础番'][n]+' · '+rows.length+' 项</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
-  <p><b class="accent">自摸翻倍</b>，其余三家各付翻倍后的分数。1、2、4、8 番自摸分别按 2、4、8、16 番结算。杠上开花等特殊牌型也只翻一次，杠分不翻倍。</p><p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
+  <h3>鸡平胡 · 本桌计分</h3>
+  <p>四组一将、七对或十三幺可胡。吃胡须满 2 番，自摸不限。每多 1 番分数翻倍，杠分另算。同一手只选总分最高的合法拆法，主牌型不相加。</p>
+  <div class="rules">${Array.from({length:7},(_,n)=>'<div>'+n+' 番<b>'+(2**n)+' 分</b></div>').join('')}</div>
+  <h3>主牌型</h3>
+  ${[0,1,2,4,5,6].map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番 · '+(2**n)+' 分　'+rows.map(([k])=>k).join('、')+'</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
+  <h3>加番与封顶</h3><p>鸡胡、平胡、碰碰胡、混一色和普通七对可加番。自摸、门风刻、中发白每一刻各加 1 番，杠也算刻。庄家为东，不计圈风。普通牌最多 5 番。杠上开花、海底捞月至少 3 番，河底捞鱼至少 2 番，保底不重复加。</p>
+  <p>4 番及以上的主牌型按固定分结算，6 番特例可超过封顶。自摸由另三家各付一份。例如混一色自摸 3 番，每家付 8 分。清一色自摸固定 4 番，每家付 16 分。</p>
+  ${room?.v?.game&&!room.v.game.scoring?'<p class="warn">本局沿用更新前的旧番表，下一局切换新规则。</p>':''}
+  <p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
   <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
 }
@@ -1659,7 +1750,7 @@ function moveBar(v){
   const history=g.log[g.log.length-1];
   const away=v.seats.filter(p=>!p.online).map(p=>e(p.name));
   const ron=ask&&mine&&a.some(x=>x[0]==='h')?g.offer:null;
-  let hint=mine?(ask?((ron?ron.traits[0]+' '+ron.value+' 番':a.some(x=>x[0]==='k')?'可碰或杠':'可碰')+' · '+tileName(g.last[1])):selected!==-1?'已选 '+tileName(h[selected])+' · 再点打出':g.offer?g.offer.traits[0]+' '+g.offer.baseValue+'×2＝'+g.offer.value+' 番':'轮到你出牌'):(ask?'等待下一步':who(v,g.turn)+' 出牌中');
+  let hint=mine?(ask?((ron?ron.traits[0]+' '+(ron.fan??ron.value)+' 番':a.some(x=>x[0]==='k')?'可碰或杠':'可碰')+' · '+tileName(g.last[1])):selected!==-1?'已选 '+tileName(h[selected])+' · 再点打出':g.offer?g.offer.traits[0]+' '+(g.offer.fan??g.offer.value)+' 番 · 每家 '+g.offer.value+' 分':'轮到你出牌'):(ask?'等待下一步':who(v,g.turn)+' 出牌中');
   if(room.pending)hint='同步中…';
   if(room.paused)hint='牌局暂停，等待离线玩家回来操作';
   else if(room.lost)hint=room.eligible?'正在接管牌桌…':'正在重连房主…';
@@ -1736,16 +1827,19 @@ function proofView(v){
     ${four(i=>'<hr><b>'+who(v,i)+'</b><p class="note">随机数</p><code class="mono">'+e(z.seeds[i])+'</code><p class="note">开局摘要</p><code class="mono">'+e(z.commits[i])+'</code>').join('')}</details>
     ${btn('records','查看本局操作','soft full')}`,true);
 }
+function fanDetails(f){
+  return f.traits.map((name,i)=>e(name)+(i===0&&f.baseFan!=null?' '+f.baseFan+' 番':'')).join(' · ');
+}
 function over(v){
   const g=v.game,w=g.out.w,ready=v.seats.filter(p=>p?.ready&&p.online).length;
   const won=g.out.wins;
   const title=w<0?'本局流局':!won?who(v,w)+'自摸':won.length===1?who(v,w)+'吃胡':won.length===2?'一炮双响':'一炮三响';
   const notes=w<0?(hasKong(g)?'杠分已全部退回，四家本局均为 0 分，庄家连庄':'牌已摸完，庄家连庄'):won?
     who(v,g.out.from)+'打出'+tileName(g.out.t)+' · 点炮扣 '+(-g.out.winDelta[g.out.from])+' 分'+(won.length>1?'<br>下局庄家 · '+who(v,w):''):
-    g.out.traits.join(' · ')+'<br><strong class="accent">'+g.out.baseValue+' 番 × 2（自摸）＝ '+g.out.value+' 番</strong> · 每家付 '+g.out.value+' 分';
+    fanDetails(g.out)+'<br><strong class="accent">'+(g.out.fan??g.out.value)+' 番</strong> · 每家付 '+g.out.value+' 分';
   const status=(!v.stamp.seal?'试玩环境不支持验牌':!checkData?'正在核对牌序…':checkData.ok?'验牌通过 · 查看牌墙':'核对未通过 · 查看详情');
   const h=w<0?'':won?'<div class="ronResults">'+won.map(x=>
-    '<div><p><b>'+who(v,x.i)+'</b> · '+x.traits.join(' / ')+' · <strong class="accent">'+x.value+' 番　+'+x.value+' 分</strong></p><div class="cardGroup showHand">'+shownHand(g,x.i)+'</div></div>'
+    '<div><p><b>'+who(v,x.i)+'</b> · '+fanDetails(x)+' · <strong class="accent">'+(x.fan??x.value)+' 番　+'+x.value+' 分</strong></p><div class="cardGroup showHand">'+shownHand(g,x.i)+'</div></div>'
   ).join('')+'</div>':'<div class="cardGroup showHand">'+shownHand(g,w)+'</div>';
   return `<section class="screen end">${head()}<div class="wrap">
     <div><p class="accent">第 ${v.round} 局 · 结算</p><h2>${title}</h2><p class="muted">${notes}</p></div>
