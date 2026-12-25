@@ -1,0 +1,50 @@
+name: Publish Mahjong preview
+on:
+  workflow_run:
+    workflows: ["Check Mahjong preview"]
+    branches: [feature/host-failover]
+    types: [completed]
+  workflow_dispatch:
+concurrency:
+  group: mahjong-preview
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+jobs:
+  preview:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - name: Publish only the four static files of the checked revision
+        env:
+          CHECKED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/feature/host-failover
+          rev=$(git rev-parse FETCH_HEAD)
+          if [[ -n "$CHECKED" && "$CHECKED" != "$rev" ]]; then
+            echo "A newer preview is pending"
+            exit 0
+          fi
+          mkdir -p test
+          for f in index.html style.css ranks.js game.js; do
+            git show "$rev:$f" > "test/$f"
+            test -s "test/$f"
+          done
+          node --check test/game.js
+          node --check test/ranks.js
+          git add -- test/index.html test/style.css test/ranks.js test/game.js
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Publish preview ${rev:0:10} under /test/"
+            git push origin HEAD:master
+          fi
+      - name: Rebuild branch-based Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
