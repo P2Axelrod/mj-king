@@ -1852,7 +1852,7 @@ function callName([,kind,t]){
 const yueWords=[...seq(34,tileName),'碰','杠','胡','自摸'];
 const slotSeconds=.84;
 let yueBuffer=null,yueLoading=false,yueFailed=false;
-function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./calls-yue.mp3'}
+function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./calls-yue.mp3?v=clear-c'}
 async function loadYue(){
   if(!audioBus||yueBuffer||yueLoading||yueFailed)return;
   yueLoading=true;
@@ -1878,7 +1878,9 @@ function playYue(word){
     reading=null;mixMusic();nextCall();
   };
   mixMusic();
-  src.start(0,i*slotSeconds,slotSeconds);
+  // Keep sprite offsets stable, skipping the silent padding between calls.
+  const length=word==='碰'||word==='杠' ? .41:word==='白板' ? .79:.72;
+  src.start(0,i*slotSeconds,length);
 }
 function silence(){
   calls.length=0;clearTimeout(speechTimer);
