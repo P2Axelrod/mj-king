@@ -2118,6 +2118,75 @@ function over(v){
     ${readyButton(v)}
     ${!v.bots?'<p class="note">'+ready+' / 4 已准备 · 开始下一局后会更新验牌记录</p>':''}</div></section>`;
 }
+// Keep ciphertext in this tab only. Use a separate non-exportable key, never a room key.
+const cloudSlot='nf-cloud-session-v1-'+(preview?'test':'live');
+let cloudGeneration=0,cloudUntil=0,cloudTimer,restoring=false;
+async function sessionCipher(create){
+  const candidate=create?await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']):null;
+  const store=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open(cloudSlot,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('keys');
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>resolve(req.result);
+  });
+  try{
+    return await new Promise((resolve,reject)=>{
+      const tx=store.transaction('keys',create?'readwrite':'readonly');
+      const keys=tx.objectStore('keys'),get=keys.get('tab');
+      get.onsuccess=()=>{if(!get.result&&create)keys.add(candidate,'tab')};
+      tx.onabort=()=>reject(tx.error);
+      tx.oncomplete=()=>resolve(get.result||candidate);
+    });
+  }finally{store.close()}
+}
+function resetCloudSession(forget=true){
+  ++cloudGeneration;clearTimeout(cloudTimer);cloudUntil=0;restoring=false;
+  if(forget)try{sessionStorage.removeItem(cloudSlot)}catch{}
+}
+function expireCloud(){
+  if(!cloudUntil||Date.now()<cloudUntil)return;
+  resetCloudSession();ranks.disconnect();
+  if(popup==='statistics'&&statSource==='cloud')showRanks();
+  toast('自动连接已到期，请重新授权');
+}
+function armCloud(until){
+  cloudUntil=until;clearTimeout(cloudTimer);
+  cloudTimer=setTimeout(expireCloud,Math.max(0,until-Date.now()));
+}
+async function authorizeCloud(secret,remember){
+  resetCloudSession();
+  const generation=cloudGeneration;
+  showRanks();
+  await ranks.connect(secret,cloudUpdate);
+  if(!remember||generation!==cloudGeneration||!ranks.status().connected)return;
+  if(!ranks.status().rows){toast('尚未验证同步，本次未保存授权');return}
+  try{
+    const until=Date.now()+12*3600000;
+    const box=await seal(await sessionCipher(true),{secret,until,slot:cloudSlot});
+    if(generation!==cloudGeneration||!ranks.status().connected)return;
+    sessionStorage.setItem(cloudSlot,box);armCloud(until);
+    if(popup==='rank')showRanks();
+    toast('已开启本标签页自动连接');
+  }catch{toast('浏览器无法保存授权，本次仅在刷新前有效')}
+}
+async function restoreCloud(){
+  if(!cloudAllowed()||restoring||ranks.status().connected)return;
+  const generation=cloudGeneration;
+  try{
+    const box=sessionStorage.getItem(cloudSlot);
+    if(!box)return;
+    restoring=true;
+    const saved=await openSeal(await sessionCipher(false),box);
+    if(generation!==cloudGeneration)return;
+    if(saved.slot!==cloudSlot||!Number.isSafeInteger(saved.until)||saved.until<=Date.now()||
+      saved.until>Date.now()+12*3600000||!validCloudToken(saved.secret))throw Error();
+    armCloud(saved.until);
+    await ranks.connect(saved.secret,cloudUpdate);
+  }catch{
+    if(generation===cloudGeneration){resetCloudSession();toast('自动连接已失效，请在积分榜重新授权')}
+  }finally{if(generation===cloudGeneration)restoring=false}
+}
+function validCloudToken(s){return typeof s==='string'&&/^[A-Za-z0-9_-]{20,255}$/.test(s)}
 function cloudAllowed(){
   return !!ranks.status&&window.top===window&&location.origin==='https://p2axelrod.github.io'&&
     /^\/mj-king\/(test\/)?(index\.html)?$/.test(location.pathname);
@@ -2166,25 +2235,28 @@ function showStatistics(){
 function cloudPanel(list){
   if(!cloudAllowed())return '';
   const c=ranks.status();
-  const info=c.busy?'同步中…':c.warning|| (c.connected?'已连接':'未连接');
+  const info=c.busy?'同步中…':c.warning||(c.connected?(cloudUntil?'已连接 · 刷新后自动连接至 '+new Date(cloudUntil).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'已连接 · 仅本页'):'未连接');
   return '<h3>四人云榜 · GitHub</h3><p class="muted">'+e(info)+' · 本机待传 '+c.pending+' 局</p>'+
     (c.volatile?'<p class="warn">待传记录可能无法保留，请在关闭前同步。</p>':'')+
     (c.rows?list(c.rows.slice(0,50),true)+statsButton('cloud'):'')+
-    (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff','断开','soft')+'</div>':
+    (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff',cloudUntil?'断开并忘记':'断开','soft')+'</div>':
      room?'<p>请在首页的积分榜连接 GitHub。房主结算后可回首页补传。</p>':btn('cloudOpen','连接私有仓库','secondary full'))+
     '<p class="muted">本机当房主的好友局会保留待传记录。连接后自动补传，按昵称统计，试玩不计入。云榜仅在已授权设备显示。</p>';
 }
 function cloudLogin(){
   if(room||!cloudAllowed())return;
+  if(restoring){toast('正在恢复连接，请稍候');return}
   dialog('cloud','连接私有积分榜',
     '<p>P2Axelrod/mj-king-data · '+(preview?'测试':'正式')+'榜</p>'+
     '<p>本次打开网页期间，会自动上传本机作为房主的结算，包括待传的 '+ranks.status().pending+' 局。仓库成员可查看四人昵称、分数变化、结算时间、自摸、点炮、杠次数、胡牌牌型、番数和随机局号。旧版累计分不上传。</p>'+
     '<p>仅使用自己的短期 GitHub 令牌。仓库所有者请仅授权此仓库 Contents 读写。协作者使用经典令牌的 repo 权限范围更大，可访问其他私有仓库，请谨慎选择。</p>'+
     '<div class="entry"><input id="cloudKey" type="password" aria-label="GitHub 访问令牌" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="本次使用的访问令牌"></div>'+
-    '<p class="muted">令牌只在本页内存使用，刷新后需重新连接。不要分享令牌。</p>'+
+    '<label style="display:flex;align-items:center;gap:9px;margin:14px 0"><input style="width:20px;height:20px;accent-color:#ffe09a" type="checkbox" id="cloudRemember">刷新后自动连接（12 小时）</label>'+
+    '<p class="muted">仅在个人设备上勾选。令牌加密保存在本标签页，恢复标签页时也可能恢复授权。同源脚本仍可使用授权。可在积分榜断开并忘记。不勾选则刷新后重新输入。</p>'+
     '<div class="pair">'+btn('rank','取消','soft')+btn('cloudConnect','连接并同步','gold')+'</div>');
 }
 function cloudUpdate(){
+  if(cloudUntil&&!ranks.status().connected&&ranks.status().warning)resetCloudSession();
   if(popup==='rank')showRanks();
   else if(ranks.status().warning)toast('积分榜未同步，请在积分榜检查');
 }
@@ -2357,17 +2429,17 @@ async function clickButton(b){
     case 'cloudConnect':{
       if(room||popup!=='cloud'||!cloudAllowed())break;
       const input=$('#cloudKey'),secret=input.value.trim();input.value='';
-      if(!/^[A-Za-z0-9_-]{20,255}$/.test(secret)){toast('请检查访问令牌格式');break}
-      showRanks();ranks.connect(secret,cloudUpdate);break;
+      if(!validCloudToken(secret)){toast('请检查访问令牌格式');break}
+      await authorizeCloud(secret,$('#cloudRemember').checked);break;
     }
     case 'cloudSync':if(cloudAllowed())ranks.sync();break;
-    case 'cloudOff':if(cloudAllowed())ranks.disconnect();break;
+    case 'cloudOff':if(cloudAllowed()){resetCloudSession();ranks.disconnect()}break;
     case 'resetRank':
       if(!room||room.host)dialog('resetRank','清空本机战绩？','<p>将清空本机历史和待传记录，无法撤销。已上传的云榜、本桌总分不变。</p>'+btn('close','取消')+btn('confirmRank','确认清空','secondary'));
       break;
     case 'confirmRank':
       if(popup==='resetRank'&&(!room||room.host)){
-        ranks.clear();room?.broadcast();showRanks();
+        resetCloudSession();ranks.clear();room?.broadcast();showRanks();
       }
       break;
     case 'audit':proofView(v);break;
@@ -2390,6 +2462,7 @@ function background(){
   silence();pauseMusic();room?.suspendTable();
 }
 function foreground(){
+  expireCloud();
   if(document.hidden)return;
   if(room?.sleepAt){
     selected=-1;
@@ -2406,16 +2479,24 @@ document.addEventListener('freeze',background);
 document.addEventListener('resume',foreground);
 window.addEventListener('pageshow',ev=>{
   if(ev.persisted&&room?.stopped)location.reload();
-  else if(ev.persisted)foreground();
+  else if(ev.persisted){restoreCloud();foreground()}
   else syncMusic();
 });
 window.addEventListener('pagehide',ev=>{
+  resetCloudSession(false);
   if(cloudAllowed()&&ranks.status().connected)ranks.disconnect();
   background();
   if(!ev.persisted&&room&&!room.bots){room.stop();releaseSeat(active,false)}
 });
 bootArt();
 bootSeats();
+// A newly opened invitation can inherit an opener's sessionStorage copy.
+// Only reloads, restored history entries and discarded tabs may reuse it.
+if(cloudAllowed()){
+  const navigation=performance.getEntriesByType('navigation')[0]?.type;
+  if(navigation==='reload'||navigation==='back_forward'||document.wasDiscarded)restoreCloud();
+  else resetCloudSession();
+}
 
 })();
 

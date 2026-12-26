@@ -6,7 +6,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  const p=await browser.newPage({viewport:{width:360,height:720}});
  const base='https://p2axelrod.github.io/mj-king/test/',repo='P2Axelrod/mj-king-data';
  const secret='simulated_credential_12345678',errors=[];
- let privateRepo=true,conflict=false,offline=false,records=[],writes=0,sha=0;
+ let revoked=false,privateRepo=true,conflict=false,offline=false,records=[],writes=0,sha=0;
  p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url()),file=url.pathname.split('/').pop()||'index.html';
@@ -16,6 +16,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      if(req.method()==='OPTIONS')return respond(200,{});
      assert.equal(req.headers().authorization,'Bearer '+secret);
      assert.equal(req.headers().referer,undefined);
+     if(revoked)return respond(401,{});
      if(offline)return respond(503,{});
      if(url.pathname==='/repos/'+repo)return respond(200,{private:privateRepo,full_name:repo});
      if(url.pathname.endsWith('/scores-v1.json')){assert.equal(req.method(),'GET');const legacy=[['L'.repeat(22),[['东',-6,0],['南',6,1],['西',0,0],['北',0,0]]]];
@@ -33,14 +34,17 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      records=JSON.parse(raw);sha++;writes++;
      return respond(201,{});
    }
-   if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();','window.r=ranks;bootArt();')});
+   if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();','window.r=ranks;window.makeFile=makeInvitation;bootArt();')});
    if(['index.html','ranks.js','style.css'].includes(file))return route.fulfill({path:file});
    return route.abort();
  });
  const click=act=>p.locator('[data-do='+act+']').first().click({timeout:4000});
  const wait=expr=>p.waitForFunction('!r.status().busy&&('+expr+')',null,{timeout:5000});
- async function login(){
-   await click('cloudOpen');await p.fill('#cloudKey',secret);await click('cloudConnect');
+ async function login(remember=false){
+   await click('cloudOpen');await p.fill('#cloudKey',secret);
+   assert.equal(await p.isChecked('#cloudRemember'),false);
+   if(remember)await p.check('#cloudRemember');
+   await click('cloudConnect');
    await wait('r.status().connected||r.status().warning');
  }
  const score=(mark,bonus=1)=>p.evaluate(([mark,bonus])=>r.settle({phase:'over',id:'NF-'+'x'.repeat(22),stamp:{id:mark.repeat(22)},seats:['东','南','西','北'].map(name=>({name})),game:{h:['private_hand'],out:{w:0,delta:[3*bonus,-bonus,-bonus,-bonus]}}}),[mark,bonus]);
@@ -71,6 +75,27 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  await p.locator('#overlay [data-do=rank]').click();await wait('r.status().connected');
  await score('A');await wait('r.status().pending===0');assert.equal(writes,3);
  await click('cloudOff');await p.evaluate(()=>localStorage.clear());await p.reload();await click('rank');
+ const slot='nf-cloud-session-v1-test';
+ const saved=()=>p.waitForFunction(k=>!!sessionStorage.getItem(k),slot,{timeout:4000});
+ const forgotten=async()=>{
+   assert.equal(await p.evaluate(k=>sessionStorage.getItem(k),slot),null);
+   assert.equal(await p.evaluate(()=>r.status().connected),false);
+ };
+ await login(true);await saved();
+ assert(!await p.evaluate(s=>(JSON.stringify(sessionStorage)+JSON.stringify(localStorage)+makeFile('NF-'+'x'.repeat(22))).includes(s),secret));
+ await p.reload();await wait('r.status().rows?.length===4');await click('rank');await wait('r.status().connected');
+ assert.equal(await p.locator('[data-do=cloudOff]').innerText(),'断开并忘记');
+ assert.equal(writes,3);
+ await click('cloudOff');await p.reload();await click('rank');await forgotten();
+ await login(true);await saved();revoked=true;await p.reload();await wait('r.status().warning');await forgotten();
+ revoked=false;await click('rank');await login(true);await saved();
+ await p.evaluate(()=>{const now=Date.now();Date.now=()=>now+43200001;window.dispatchEvent(new Event('focus'))});
+ await forgotten();
+ await p.reload();await click('rank');await login(true);await saved();
+ await p.evaluate(k=>sessionStorage.setItem(k,'bad'),slot);await p.reload();
+ await p.waitForFunction(k=>!sessionStorage.getItem(k),slot,{timeout:3000});await forgotten();
+ await click('rank');
+ console.log('Opt-in, ciphertext, invitation, reload, sign-out, 401, expiry and damaged session OK');
  await score('A',2);await login();await wait('r.status().warning.includes("不同结果")');assert.equal(writes,3);
  assert.deepEqual(errors,[]);
  console.log('Private-only, consent, redaction, optimistic retry, offline queue, recovery, duplicate and divergent rounds OK');
