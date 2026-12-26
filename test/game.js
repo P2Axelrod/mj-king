@@ -378,9 +378,24 @@ function doMove(s,i,a,automatic=false){
   }
   return true;
 }
+function totalTier(rows,index){
+  const p=rows[index];
+  return rows.findIndex(x=>x.points===p.points&&x.matches===p.matches&&x.wins===p.wins)+1;
+}
+// Only send the four display ranks, never a private score ledger.
+function refreshHonours(s){
+  if(s.bots||!ranks.league)return false;
+  const {totals,completed}=ranks.league(),last=completed.at(-1);
+  if((s.honours?.sets||0)>completed.length)return false;
+  const tiers=players8.map(name=>last?last.find(x=>x.name===name).rank:totalTier(totals,totals.findIndex(x=>x.name===name)));
+  const next={sets:completed.length,tiers};
+  if(eq(next,s.honours))return false;
+  s.honours=next;
+  return true;
+}
 function look(s,i){
   const z=s.stamp;
-  return clone({id:s.id,leagueRound:s.phase==='over'?s.leagueRound:undefined,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
+  return clone({id:s.id,honours:s.honours,leagueRound:s.phase==='over'?s.leagueRound:undefined,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
     seats:s.seats.map(p=>p&&({name:p.name,ready:p.ready,online:p.online})),
     stamp:z&&{id:z.id,prior:z.prior,commits:z.commits,seal:z.seal,opened:z.seeds.map(Boolean),seeds:s.phase==='over'?z.seeds:null},
     game:s.game&&visible(s.game,i)});
@@ -1240,6 +1255,7 @@ class Session{
     else this.data.frozen=null;
     this.net?.direct.keep(this.guests.filter(Boolean).map(p=>p.id));
     ranks.settle(this.s);
+    if(!this.s.honours||this.s.phase==='over'||this.s.phase==='lobby')refreshHonours(this.s);
     this.s.rev++;
     this.v=look(this.s,this.owner);if(this.v.game)this.observe(this.v);
     this.sendAll();this.persist();this.change();this.bot();
@@ -1335,7 +1351,20 @@ const btn=(act,html,cls='flat',extra='')=>'<button type="button" class="'+cls+'"
 const iconBtn=(act,s,label,cls='roundBtn')=>btn(act,icon(s,20),cls,'aria-label="'+label+'" title="'+label+'"');
 const book=()=>btn('rules',icon('book',18)+'玩法','bookBtn');
 const full=()=>document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen?iconBtn('full','full','切换全屏','roundBtn outline'):'';
-const avatar=i=>'<span class="avatar tint'+i+'" aria-hidden="true">'+'梅蘭竹菊'[i]+'</span>';
+const titles=['','MJ King','MJ Prince','MJ Worker','MJ ATM'];
+const crown='<svg viewBox="0 0 32 19" aria-hidden="true"><path d="M2 4l8 5 6-8 6 8 8-5-3 13H5Z" fill="#f4be46" stroke="#fff0ac" stroke-linejoin="round"/><path d="M6 14h20" stroke="#995719"/><path d="M16 6l2 3-2 3-2-3z" fill="#bf3927"/></svg>';
+const atm='<svg viewBox="0 0 28 23" aria-hidden="true"><rect x="1" y="1" width="26" height="14" rx="4" fill="#0a503f" stroke="#9ceeb3" stroke-width="2"/><path d="M5 8h18" stroke="#021f1a" stroke-width="4"/><path d="M7 8h14v13H7Z" fill="#65ce93" stroke="#d7ffb5"/><circle cx="14" cy="14" r="3" fill="#14684c"/></svg>';
+function award(rank){
+  return Number.isInteger(rank)&&titles[rank]?'<span class="mjTitle tier'+rank+'">'+titles[rank]+'</span>':'';
+}
+function seatRank(v,i){
+  const rank=v?.honours?.tiers?.[players8.indexOf(v?.seats[i]?.name)];
+  return !v?.bots&&Number.isInteger(rank)&&rank>=1&&rank<=4?rank:0;
+}
+function avatar(i,rank=0){
+  return '<span class="avatar tint'+i+(rank?' tier'+rank:'')+'" aria-hidden="true">'+'梅蘭竹菊'[i]+(rank===1?crown:rank===4?atm:'')+'</span>';
+}
+
 const stamp=(s,cls='')=>'<span class="net '+cls+'">'+icon('wifi',16)+s+'</span>';
 const band=(lead,tools='')=>'<header class="top">'+lead+'<div class="headtools">'+tools+book()+full()+'</div></header>';
 const footer=()=>btn('fair',icon('shield',18)+'四家共同洗牌 · 局后可验牌','foot flat');
@@ -1628,8 +1657,9 @@ function networkNote(){
   return '<p class="note '+(slow&&!room.net?.joined?'warn':'')+'">'+e(stickyError||info)+'</p>';
 }
 function slot(p,i,me){
+  const rank=seatRank(room.v,i);
   if(!p)return '<div class="slot empty"><span class="avatar ghost">'+icon('user',24)+'</span><b>空位</b><span class="meta">待入座</span></div>';
-  return `<div class="slot ${me===i?'mine':''}">${avatar(i)}<b>${e(p.name)}${i===me?' · 我':''}</b>
+  return `<div class="slot ${me===i?'mine':''}">${avatar(i,rank)}<b>${e(p.name)}${i===me?' · 我':''}</b>${award(rank)}
   <span class="meta ${!p.online?'warn':p.ready?'ok':'muted'}">${!p.online?'已离线':i===room.owner?'房主':p.ready?'已准备':'待准备'}</span>${!p.online&&room.host?btn('free','释放空位','bare','data-i="'+i+'"'):''}</div>`;
 }
 function readyButton(v){
@@ -1691,8 +1721,8 @@ function bootArt(){
 const who=(v,i)=>i===v.me?'你':e(v.seats[i]?.name||'原玩家');
 const wind=(v,i)=>WINDS[(i-v.game.dealer+4)%4];
 function badge(v,i,cls=''){
-  const p=v.seats[i],active=i===seatTurn(v.game,v.me);
-  return '<div class="player '+cls+(active?' active':'')+(!p.online?' offline':'')+'">'+avatar(i)+'<div class="pInfo"><div class="pName"><b class="nick">'+e(p.name)+'</b>'+(i===v.game.dealer?'<em class="dealer">庄</em>':'')+'</div><div class="pSub">'+(p.online?wind(v,i)+' · '+pretty(v.scores[i])+' 分':'离线')+'</div></div></div>';
+  const p=v.seats[i],active=i===seatTurn(v.game,v.me),rank=seatRank(v,i);
+  return '<div class="player '+(rank?'decorated tier'+rank+' ':'')+cls+(active?' active':'')+(!p.online?' offline':'')+'">'+avatar(i,rank)+'<div class="pInfo"><div class="pName"><b class="nick">'+e(p.name)+'</b>'+(i===v.game.dealer?'<em class="dealer">庄</em>':'')+'</div>'+award(rank)+'<div class="pSub">'+(p.online?wind(v,i)+' · '+pretty(v.scores[i])+' 分':'离线')+'</div></div></div>';
 }
 function melds(set,own=false){
   return '<div class="sets">'+set.map(x=>'<div class="set" title="'+({a:'暗杠',p:'碰',k:'明杠',b:'补杠'}[x.k])+'">'+many(x.k==='p'?3:4,i=>tile(x.k==='a'&&own&&(i===0||i===3)?-1:x.t))+'</div>').join('')+'</div>';
@@ -2128,7 +2158,7 @@ function over(v){
     <div><p class="accent">第 ${v.round} 局 · 结算</p><h2>${title}</h2><p class="muted">${notes}</p></div>
     ${h}
     <div class="totals"><div class="scorehead"><span>座位</span><span>杠分</span><span>胡分</span><span>本局</span><span>总分</span></div>
-    ${four(i=>'<div class="'+(isWinner(g,i)?'winner':'')+'"><span>'+avatar(i)+'<b class="nick">'+who(v,i)+'</b>'+(v.bots?'':!v.seats[i]?'空位':!v.seats[i].online?(room.host?btn('free','释放','bare','data-i="'+i+'"'):'离线'):v.seats[i].ready?icon('check',16):'')+'</span><span>'+pretty(g.kongDelta[i])+'</span><span>'+pretty(g.out.winDelta[i])+'</span><b class="'+(g.out.delta[i]>0?'accent':'')+'">'+pretty(g.out.delta[i])+'</b><span>'+pretty(v.scores[i])+'</span></div>').join('')}</div>
+    ${four(i=>'<div class="'+(isWinner(g,i)?'winner':'')+'"><span>'+avatar(i,seatRank(v,i))+'<b class="nick">'+who(v,i)+'</b>'+(v.bots?'':!v.seats[i]?'空位':!v.seats[i].online?(room.host?btn('free','释放','bare','data-i="'+i+'"'):'离线'):v.seats[i].ready?icon('check',16):'')+'</span><span>'+pretty(g.kongDelta[i])+'</span><span>'+pretty(g.out.winDelta[i])+'</span><b class="'+(g.out.delta[i]>0?'accent':'')+'">'+pretty(g.out.delta[i])+'</b><span>'+pretty(v.scores[i])+'</span></div>').join('')}</div>
     <div class="scorelinks">${btn('rank','积分榜','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('hands','四家亮牌','flat')}${btn('records','牌局记录','flat')}</div>
     ${!v.bots&&v.leagueRound&&ranks.league?leagueProgress():''}
     ${!v.bots&&room.host&&v.seats.some(p=>!p)?invite():''}
@@ -2273,6 +2303,12 @@ function cloudLogin(){
     '<div class="pair">'+btn('rank','取消','soft')+btn('cloudConnect','连接并同步','gold')+'</div>');
 }
 function cloudUpdate(){
+  if(room?.host&&!room.bots&&!room.stopped&&ranks.status().rows&&!ranks.status().busy){
+    const current=room;
+    current.serial(()=>{
+      if(current===room&&current.host&&refreshHonours(current.s))current.broadcast();
+    });
+  }
   if(cloudUntil&&!ranks.status().connected&&ranks.status().warning)resetCloudSession();
   if(popup==='rank')showRanks();
   else if(ranks.status().warning)toast('积分榜未同步，请在积分榜检查');
@@ -2286,19 +2322,19 @@ function leagueProgress(){
 function eightBoard(){
   if(!ranks.league)return '';
   const {totals,completed,count,current,synced,extra,ledgerVolatile}=ranks.league();
-  const table=(headers,rows)=>'<table class="rank eight"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
-    rows.map(row=>'<tr>'+row.map(cell=>'<td>'+e(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+  const table=(headers,rows,tiers=[],nameCol=0)=>'<table class="rank eight"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map((row,i)=>'<tr>'+row.map((cell,j)=>'<td>'+e(cell)+(j===nameCol&&tiers[i]?'<div>'+award(tiers[i])+'</div>':'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   const last=completed.at(-1);
-  const finalTable=g=>table(['名次','选手','净分','胜局','积分'],g.map(p=>[p.rank,p.name,pretty(p.net),p.wins,pretty(p.award)]));
+  const finalTable=g=>table(['名次','选手','净分','胜局','积分'],g.map(p=>[p.rank,p.name,pretty(p.net),p.wins,pretty(p.award)]),g.map(p=>p.rank),1);
   const info=synced?'云榜已载入'+(extra?' · 含 '+extra+' 局本机补充记录':''):'历史起分 + 本机记录 · 连接云榜可合并其他房间';
-  return '<div class="leagueBoard"><div class="between"><strong>八局积分榜</strong><small>新增 '+completed.length+' 场</small></div>'+
-    table(['选手','积分','胜场数','胜局数'],totals.map(p=>[p.name,p.points,p.matches,p.wins]))+
+  return '<div class="leagueBoard"><div class="between"><strong>八局积分榜 · 总榜称号</strong><small>新增 '+completed.length+' 场</small></div>'+
+    table(['选手','积分','胜场数','胜局数'],totals.map(p=>[p.name,p.points,p.matches,p.wins]),totals.map((_,i)=>totalTier(totals,i)))+
     '<p class="muted">'+info+'</p>'+(ledgerVolatile?'<p class="warn">部分本机记录未能保存，请核对云榜。</p>':'')+
     '<div class="between"><strong>本场进度</strong><b>'+count+' / 8 局</b></div>'+
     '<div class="eightTrack">'+many(8,i=>'<i class="'+(i<count?'lit':'')+'"></i>')+'</div>'+
     (count?table(['选手','净分','胜局','单局最高'],current.map(p=>[p.name,pretty(p.net),p.wins,pretty(p.high)])):'')+
-    (last?'<h3>上场结算</h3>'+finalTable(last):'')+
-    '<details><summary>计分规则</summary><p>跨房累计，每 8 局一场，流局也计入。净分大于 0 即记胜局，含杠分。依次按累计净分、胜局数、单局最高净分排名。前四名加 5、3、1、0 分，第一名记一胜场。完全相同则并列同奖，下一名跳位。</p></details></div>';
+    (last?'<h3>上场结算 · 牌桌称号</h3>'+finalTable(last):'<p class="muted">首场结束前，牌桌使用总榜称号。</p>')+
+    '<details><summary>计分规则</summary><p>跨房累计，每 8 局一场，流局也计入。净分大于 0 即记胜局，含杠分。依次按累计净分、胜局数、单局最高净分排名。前四名加 5、3、1、0 分，第一名记一胜场。完全相同则并列同奖，下一名跳位。总榜依次比较积分、胜场、胜局。牌桌称号由房主按最近完整八局同步。</p></details></div>';
 }
 function showRanks(){
   const v=room?.v,owner=!room||room.host;
