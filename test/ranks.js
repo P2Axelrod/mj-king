@@ -32,23 +32,39 @@ function createRanks(){
       });
       data.rows=[...players.values()].sort((a,b)=>b.score-a.score||b.wins-a.wins||a.name.localeCompare(b.name,'zh'));
       data.ids.push(id);
+      try{
+        const record=enqueue(s);
+        (data.rounds??=[]).push(record);
+      }catch{warning='本局数据异常，未加入云同步'}
       save(data);
-      try{enqueue(s)}catch{warning="本局数据异常，未加入云同步"}
     }
     s.rankId=s.stamp.id;
   }
   // Only this device's host settlements are queued. Never include s.id (the invite).
-  const repo='P2Axelrod/mj-king-data',path='/contents/'+(key.includes('/test/')?'test':'live')+'/scores-v1.json';
+  const repo='P2Axelrod/mj-king-data',path='/contents/'+(key.includes('/test/')?'test':'live')+'/scores-v2.json';
+  const legacyPath=path.replace('v2.json','v1.json');
   const request=globalThis.fetch?.bind(globalThis);
   const queueKey=key+'/outbox';
   let credential='',cloud=null,warning='',busy=false,epoch=0,notify=()=>{},retry,volatile=false;
   const outbox=new Map();
+  // v1 holds four [name, delta, win] tuples. v2 prepends settlement time
+  // and extends each tuple with result, exposed/concealed/added kongs, fan, pattern.
+  const seatsOf=r=>r.length===5?r.slice(1):r;
   function check(record){
+    const bad=()=>{throw Error('战绩格式异常，已停止写入')};
     if(!Array.isArray(record)||record.length!==2||typeof record[0]!=='string'||!/^[\w-]{22}$/.test(record[0])||
-       !Array.isArray(record[1])||record[1].length!==4||
-       !record[1].every(p=>Array.isArray(p)&&p.length===3&&typeof p[0]==='string'&&p[0].length>0&&
-        Array.from(p[0]).length<=8&&Number.isInteger(p[1])&&Math.abs(p[1])<10000&&(p[2]===0||p[2]===1))||
-       record[1].reduce((n,p)=>n+p[1],0)!==0)throw Error('战绩格式异常，已停止写入');
+       !Array.isArray(record[1])||![4,5].includes(record[1].length))bad();
+    const v2=record[1].length===5,seats=seatsOf(record[1]);
+    if(v2&&(!Number.isSafeInteger(record[1][0])||record[1][0]<1||record[1][0]>4102444800000))bad();
+    for(const p of seats){
+      if(!Array.isArray(p)||p.length!==(v2?9:3))bad();
+      const [name,delta,win,result,k,a,b,fan,pattern]=p;
+      if(typeof name!=='string'||!name||Array.from(name).length>8||!Number.isInteger(delta)||Math.abs(delta)>=10000||![0,1].includes(win))bad();
+      if(v2&&(!['自摸','吃胡','点炮','流局',''].includes(result)||+['自摸','吃胡'].includes(result)!==win||
+        ![k,a,b].every(n=>Number.isInteger(n)&&n>=0&&n<=4)||k+a+b>4||
+        !(fan===null||win&&Number.isInteger(fan)&&fan>=0&&fan<=64)||typeof pattern!=='string'||pattern.length>24))bad();
+    }
+    if(seats.reduce((n,p)=>n+p[1],0)!==0)bad();
     return record;
   }
   function parse(records){
@@ -57,13 +73,43 @@ function createRanks(){
     if(map.size!==records.length)throw Error('存在重复局号，已停止写入');
     return map;
   }
-  function total(rounds){
-    const players=new Map();
-    for(const seats of rounds.values())for(const [name,score,win] of seats){
-      const p=players.get(name)||{name,games:0,score:0,wins:0};
-      p.games++;p.score+=score;p.wins+=win;players.set(name,p);
+  function merge(rounds,id,r){
+    const prev=rounds.get(id);
+    if(prev){
+      const fields=Math.min(prev.length,r.length)===4?3:9;
+      const scores=x=>JSON.stringify(seatsOf(x).map(p=>p.slice(0,fields)));
+      if(scores(prev)!==scores(r))throw Error('同局已有不同结果，已保留两边记录，请核对');
+      if(prev.length>=r.length)return false;
     }
-    return [...players.values()].sort((a,b)=>b.score-a.score||b.wins-a.wins||a.name.localeCompare(b.name,'zh'));
+    rounds.set(id,r);return true;
+  }
+  function summary(rounds,prefix=''){
+    const players=new Map(),history=[];
+    for(const [id,r] of rounds){
+      const time=r.length===5?r[0]:0;
+      const date=time?new Date(time+28800000).toISOString().slice(0,16).replace('T',' '):'';
+      if(prefix&&!date.startsWith(prefix))continue;
+      history.push({id,date,time,seats:seatsOf(r)});
+    }
+    history.sort((a,b)=>a.time-b.time);
+    for(const {time,seats} of history)for(const [name,score,win,kind,k,a,b,fan,pattern] of seats){
+      const p=players.get(name)||{name,games:0,score:0,wins:0,best:0,worst:0,known:0,self:0,fired:0,k:0,a:0,b:0,peak:null,run:0,longest:0,types:new Map()};
+      p.games++;p.score+=score;p.wins+=win;
+      p.best=Math.max(p.best,score);p.worst=Math.min(p.worst,score);
+      if(time){
+        p.known++;p.self+=+(kind==='自摸');p.fired+=+(kind==='点炮');p.k+=k;p.a+=a;p.b+=b;
+        p.run=win?p.run+1:0;p.longest=Math.max(p.longest,p.run);
+        if(fan!=null)p.peak=Math.max(p.peak??0,fan);
+        if(pattern)p.types.set(pattern,(p.types.get(pattern)||0)+1);
+      }
+      players.set(name,p);
+    }
+    const rows=[...players.values()].sort((a,b)=>b.score-a.score||b.wins-a.wins||a.name.localeCompare(b.name,'zh'));
+    return {rows,history:history.reverse()};
+  }
+  function details(source,prefix){
+    const rounds=source==='cloud'?cloud:parse(read().rounds||[]);
+    return summary(rounds||new Map(),prefix);
   }
   function remember(id,seats){
     try{
@@ -83,12 +129,20 @@ function createRanks(){
   }catch{volatile=true}
   function enqueue(s){
     const out=s.game.out;
-    const [id,seats]=check([s.stamp.id,s.seats.map(({name},i)=>[name,out.delta[i],+(out.wins?out.wins.some(w=>w.i===i):out.w===i)])]);
-    outbox.set(id,seats);remember(id,seats);
+    const seats=s.seats.map(({name},i)=>{
+      const win=out.wins?out.wins.find(w=>w.i===i):out.w===i?out:null;
+      const kind=win?(out.wins?'吃胡':'自摸'):out.w<0?'流局':out.from===i?'点炮':'';
+      const counts=['k','a','b'].map(k=>(s.game.m?.[i]||[]).filter(x=>x.k===k).length);
+      return [name,out.delta[i],+!!win,kind,...counts,win?.fan??null,win?.traits?.[0]||''];
+    });
+    const record=check([s.stamp.id,[Date.now(),...seats]]);
+    const [id,r]=record;
+    outbox.set(id,r);remember(id,r);
     if(credential)queueMicrotask(sync);
+    return record;
   }
   function status(){
-    return {connected:!!credential,busy,warning,pending:outbox.size,volatile,rows:cloud&&total(cloud)};
+    return {connected:!!credential,busy,warning,pending:outbox.size,volatile,rows:cloud&&summary(cloud).rows};
   }
   function disconnect(){
     epoch++;clearTimeout(retry);credential='';cloud=null;busy=false;warning='';notify();
@@ -103,7 +157,7 @@ function createRanks(){
         headers:{Authorization:'Bearer '+credential,Accept:'application/vnd.github+json',...(body?{'Content-Type':'application/json'}:{})},
         body:body?JSON.stringify(body):undefined
       });
-      if(r.status===404&&url===path&&!body)return null;
+      if(r.status===404&&(url===path||url===legacyPath)&&!body)return null;
       if(!r.ok)throw Object.assign(Error(({401:'令牌无效或已过期',403:'权限不足或请求受限',404:'找不到私有仓库，请检查邀请和授权',409:'版本冲突，请重试',422:'写入冲突或文件无效'})[r.status]||'GitHub 暂不可用'),{status:r.status});
       return await r.json();
     }finally{clearTimeout(timer)}
@@ -117,19 +171,21 @@ function createRanks(){
       for(let n=0;n<3;n++){
         const meta=await api('',version);
         if(meta.private!==true||meta.full_name!==repo)throw Error('仓库非私有或名称不符，已停止同步');
-        const file=await api(path,version);
-        if(version!==epoch)return;
-        let rounds=new Map();
-        if(file){
+        const decode=file=>{
+          if(!file)return new Map();
           if(!file.sha||file.type!=='file'||file.encoding!=='base64'||!file.content)throw Error('云端文件异常或过大，未覆盖');
           const raw=atob(file.content);
-          rounds=parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0)))));
-        }
+          return parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0)))));
+        };
+        const old=decode(await api(legacyPath,version));
+        const file=await api(path,version);
+        if(version!==epoch)return;
+        const rounds=decode(file),combined=new Map(old);
+        for(const [id,r] of rounds)merge(combined,id,r);
         const batch=[...outbox];
         let changed=false;
-        for(const [id,players] of batch){
-          if(!rounds.has(id)){rounds.set(id,players);changed=true}
-          else if(JSON.stringify(players)!==JSON.stringify(rounds.get(id)))throw Error('同局已有不同结果，已保留两边记录，请核对');
+        for(const [id,r] of batch)if(merge(combined,id,r)){
+          rounds.set(id,r);changed=true;
         }
         if(changed){
           const bytes=new TextEncoder().encode(JSON.stringify([...rounds]));
@@ -141,7 +197,7 @@ function createRanks(){
           }catch(err){if(n<2&&[409,422].includes(err.status))continue;throw err}
         }
         if(version!==epoch)return;
-        cloud=rounds;
+        cloud=combined;
         for(const [id,seats] of batch)if(outbox.get(id)===seats){outbox.delete(id);remember(id,null)}
         again=outbox.size>0;break;
       }
@@ -160,5 +216,5 @@ function createRanks(){
     disconnect();notify=cb;credential=secret;
     return sync();
   }
-  return {snapshot,settle,connect,disconnect,status,sync,clear(){disconnect();for(const id of outbox.keys())remember(id,null);outbox.clear();save({rows:[],ids:read().ids})}};
+  return {snapshot,details,settle,connect,disconnect,status,sync,clear(){disconnect();for(const id of outbox.keys())remember(id,null);outbox.clear();save({rows:[],ids:read().ids})}};
 }

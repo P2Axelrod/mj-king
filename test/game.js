@@ -2122,13 +2122,54 @@ function cloudAllowed(){
   return !!ranks.status&&window.top===window&&location.origin==='https://p2axelrod.github.io'&&
     /^\/mj-king\/(test\/)?(index\.html)?$/.test(location.pathname);
 }
+let statSource='local',statPeriod='',statPage=0,statTab=0;
+function statsButton(source){
+  return ranks.details?btn('statistics','详细统计与逐局明细','secondary full','data-source="'+source+'"'):'';
+}
+function showStatistics(){
+  const cloud=statSource==='cloud';
+  if(cloud&&!ranks.status().rows)return showRanks();
+  const all=ranks.details(statSource),dates=all.history.map(x=>x.date).filter(Boolean);
+  const {rows,history}=statPeriod?ranks.details(statSource,statPeriod):all;
+  const opts=['<option value="">全部时间</option>'];
+  for(const [size,label] of [[4,'按年'],[7,'按月'],[10,'按日']]){
+    const values=[...new Set(dates.map(x=>x.slice(0,size)))];
+    if(values.length)opts.push('<optgroup label="'+label+'">'+values.map(x=>'<option '+(x===statPeriod?'selected':'')+'>'+x+'</option>').join('')+'</optgroup>');
+  }
+  const tabs=['玩家统计','逐局明细'].map((s,i)=>btn('statTab',s,i===statTab?'gold':'soft','data-i="'+i+'"')).join('');
+  let html='<div class="between"><select aria-label="统计时间" id="statPeriod">'+opts.join('')+'</select>'+btn('rank','返回积分榜','flat accent')+'</div>'+
+    '<div class="pair">'+tabs+'</div><p class="muted">共 '+history.length+' 局 · 北京时间 · 按昵称汇总</p>';
+  if(!history.length)html+='<p>暂无逐局记录。新版好友局结算后可查看。</p>';
+  if(!cloud)html+='<p class="muted">本机仅统计本设备作为房主保存的逐局记录。旧版累计分仍保留在积分榜。</p>';
+  if(!statPeriod&&dates.length<all.history.length)html+='<p class="muted">含 '+(all.history.length-dates.length)+' 局旧记录，仅计入局数、胜率和输赢分。按日期筛选时不包含旧记录。</p>';
+  if(!statTab){
+    html+=rows.map(p=>{
+      const detail=n=>p.known?n:'—';
+      const metrics=[['胡牌',p.wins+' / '+p.games],['自摸',detail(p.self)],['点炮',detail(p.fired)],['明杠',detail(p.k)],['暗杠',detail(p.a)],['补杠',detail(p.b)],['单局赢最多',pretty(p.best)],['单局输最多',pretty(p.worst)],['最高番',p.peak??'—'],['当前连胜',detail(p.run)],['最长连胜',detail(p.longest)],['胜率',Math.round(100*p.wins/p.games)+'%']];
+      const types=[...p.types].sort((a,b)=>b[1]-a[1]).map(([name,n])=>e(name)+' × '+n);
+      return '<section class="statCard"><div class="between"><strong>'+e(p.name)+'</strong><b>'+pretty(p.score)+' 分</b></div><div class="statGrid">'+metrics.map(([label,value])=>'<div>'+label+'<b>'+value+'</b></div>').join('')+'</div><small>胡牌牌型　'+(types.join(' · ')||'—')+'</small></section>';
+    }).join('');
+    html+='<p class="muted">连胜按所选时间内连续胡牌计算，流局中断。一炮多响只记一次点炮。单局输赢含杠分，流局保留杠次数。牌型按结算主牌型统计。</p>';
+  }else{
+    html+=history.slice(statPage*10,statPage*10+10).map(({id,date,seats})=>{
+      const lines=seats.map(([name,score,win,kind,k,a,b,fan,pattern])=>{
+        const parts=[kind??(win?'胡牌':''),pattern,fan!=null?fan+' 番':'',k?'明杠×'+k:'',a?'暗杠×'+a:'',b?'补杠×'+b:''].filter(Boolean);
+        return '<div class="statLine"><strong>'+e(name)+'</strong><small>'+e(parts.join(' · '))+'</small><b>'+pretty(score)+'</b></div>';
+      });
+      return '<section class="statCard"><div class="between"><time>'+(date||'旧记录 · 时间未知')+'</time><small>#'+e(id.slice(-6))+'</small></div>'+lines.join('')+'</section>';
+    }).join('');
+    if(history.length>10)html+='<div class="pair">'+btn('statPrev','上一页','soft',statPage?'':'disabled')+btn('statNext','下一页','soft',(statPage+1)*10>=history.length?'disabled':'')+'</div>';
+  }
+  dialog('statistics',(cloud?'云榜':'本机')+'战绩',html,true);
+  $('#statPeriod').onchange=ev=>{statPeriod=ev.target.value;statPage=0;showStatistics()};
+}
 function cloudPanel(list){
   if(!cloudAllowed())return '';
   const c=ranks.status();
   const info=c.busy?'同步中…':c.warning|| (c.connected?'已连接':'未连接');
   return '<h3>四人云榜 · GitHub</h3><p class="muted">'+e(info)+' · 本机待传 '+c.pending+' 局</p>'+
     (c.volatile?'<p class="warn">待传记录可能无法保留，请在关闭前同步。</p>':'')+
-    (c.rows?list(c.rows.slice(0,50),true):'')+
+    (c.rows?list(c.rows.slice(0,50),true)+statsButton('cloud'):'')+
     (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff','断开','soft')+'</div>':
      room?'<p>请在首页的积分榜连接 GitHub。房主结算后可回首页补传。</p>':btn('cloudOpen','连接私有仓库','secondary full'))+
     '<p class="muted">本机当房主的好友局会保留待传记录。连接后自动补传，按昵称统计，试玩不计入。云榜仅在已授权设备显示。</p>';
@@ -2137,7 +2178,7 @@ function cloudLogin(){
   if(room||!cloudAllowed())return;
   dialog('cloud','连接私有积分榜',
     '<p>P2Axelrod/mj-king-data · '+(preview?'测试':'正式')+'榜</p>'+
-    '<p>本次打开网页期间，会自动上传本机作为房主的结算，包括待传的 '+ranks.status().pending+' 局。仓库成员可查看四人昵称、分数变化、胡牌标记和随机局号。旧版累计分不上传。</p>'+
+    '<p>本次打开网页期间，会自动上传本机作为房主的结算，包括待传的 '+ranks.status().pending+' 局。仓库成员可查看四人昵称、分数变化、结算时间、自摸、点炮、杠次数、胡牌牌型、番数和随机局号。旧版累计分不上传。</p>'+
     '<p>仅使用自己的短期 GitHub 令牌。仓库所有者请仅授权此仓库 Contents 读写。协作者使用经典令牌的 repo 权限范围更大，可访问其他私有仓库，请谨慎选择。</p>'+
     '<div class="entry"><input id="cloudKey" type="password" aria-label="GitHub 访问令牌" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="本次使用的访问令牌"></div>'+
     '<p class="muted">令牌只在本页内存使用，刷新后需重新连接。不要分享令牌。</p>'+
@@ -2161,10 +2202,11 @@ function showRanks(){
     (history?list(history.rows,true):'<p>暂无房主数据</p>')+
     '<p class="muted">仅统计好友牌桌。同名合并，胜率按胡牌局数计算。房主会向同桌分享历史榜。</p>'+
     (history?.temporary?'<p class="warn">本地存储不可用，当前记录仅在本页有效。</p>':'')+
+    (owner?statsButton('local'):'')+
     (owner&&history?.rows.length?btn('resetRank','清空本机战绩','flat warn'):'')));
 }
 function render(){
-  if(popup==='rank'||popup==='resetRank'){
+  if(popup==='rank'||popup==='resetRank'||popup==='statistics'){
     if(room?.v?.phase==='game')closeDialog();
     else if(popup==='rank')showRanks();
   }
@@ -2307,6 +2349,10 @@ async function clickButton(b){
     case 'records':records(v);break;
     case 'hands':allHands(v);break;
     case 'rank':showRanks();if(cloudAllowed()&&ranks.status().connected)ranks.sync();break;
+    case 'statistics':statSource=d.source;statPeriod='';statPage=statTab=0;showStatistics();break;
+    case 'statTab':statTab=Number(d.i);statPage=0;showStatistics();break;
+    case 'statNext':statPage++;showStatistics();break;
+    case 'statPrev':statPage--;showStatistics();break;
     case 'cloudOpen':cloudLogin();break;
     case 'cloudConnect':{
       if(room||popup!=='cloud'||!cloudAllowed())break;
