@@ -422,3 +422,17 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .statGrid b{display:block;color:#fff7e5;font-size:17px}
 .statLine{display:grid;grid-template-columns:1fr 1.8fr auto;gap:6px;align-items:center;border-top:1px solid #ffffff17;margin-top:8px;padding-top:8px}
 [data-do=statistics]{margin:10px 0}
+
+#nickname{min-width:0;flex:1;background:#0b4338;color:#ffe1a0;border:1px solid #efd29255;border-radius:9px;padding:8px 11px;font:inherit;font-weight:bold}
+.leagueBoard{background:#062e29a6;border:1px solid #f3cd7a57;padding:14px;border-radius:16px;margin:0 0 20px;font-variant-numeric:tabular-nums}
+.leagueBoard .between{align-items:center;color:#ffdfa2}
+.leagueBoard small{font-size:12px;color:#bed7cc}
+.leagueBoard .eight{margin:7px 0 12px}
+.eight td,.eight th{padding:8px 2px}
+.eight td:nth-child(3){color:inherit}
+.eight td:nth-child(2){font-weight:bold}
+.leagueBoard .muted,.leagueBoard details{font-size:13px;margin:10px 0}
+.leagueBoard summary{cursor:pointer;color:#eed7a6}
+.eightTrack{display:flex;gap:4px;margin:10px 0}
+.eightTrack i{flex:1;height:6px;background:#ffffff21;border-radius:4px}
+.eightTrack .lit{background:#f7cd78}

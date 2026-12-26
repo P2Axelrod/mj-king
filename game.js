@@ -356,6 +356,7 @@ function initialRoom(id,name,bots=false){
 function canDeal(s){return (s.phase==='lobby'||s.phase==='over')&&s.seats.every(p=>p&&p.ready&&p.online)}
 function prepare(s){
   if(!canDeal(s))return false;
+  delete s.leagueRound;delete s.endedAt;
   s.phase='commit';s.round++;s.game=null;
   s.stamp={id:token(),prior:s.next,commits:four(()=>null),seeds:four(()=>null),seal:null};
   return true;
@@ -371,7 +372,7 @@ function doMove(s,i,a,automatic=false){
   const changes=s.game.out?s.game.out.delta:s.game.kongDelta;
   s.scores=s.startScores.map((n,j)=>n+changes[j]);
   if(s.game.out){
-    s.phase='over';const {w}=s.game.out;
+    s.endedAt=Date.now();s.phase='over';const {w}=s.game.out;
     s.next=w<0?s.game.dealer:w;
     s.seats.forEach((p,j)=>p.ready=!!(j===(s.owner||0)||s.bots));
   }
@@ -379,7 +380,7 @@ function doMove(s,i,a,automatic=false){
 }
 function look(s,i){
   const z=s.stamp;
-  return clone({id:s.id,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
+  return clone({id:s.id,leagueRound:s.phase==='over'?s.leagueRound:undefined,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
     seats:s.seats.map(p=>p&&({name:p.name,ready:p.ready,online:p.online})),
     stamp:z&&{id:z.id,prior:z.prior,commits:z.commits,seal:z.seal,opened:z.seeds.map(Boolean),seeds:s.phase==='over'?z.seeds:null},
     game:s.game&&visible(s.game,i)});
@@ -837,9 +838,9 @@ function waitingForPlayer(s){
   const q=s.game;
   return !s.seats[q.turn].online&&(q.stage==='ask'||options(q,q.turn).some(([k])=>k!=='d'));
 }
-const RULES_ID='nf-gd-v8';
+const RULES_ID='nf-gd-v9';
+const players8=['xxd','pxb','lyt','zsc'];
 const VERSION_NOTE='牌桌版本不同，请让房主用新版网页重新保存邀请文件，四家使用同一版。';
-const cleanName=x=>Array.from(String(x||'').trim().replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'')).slice(0,8).join('');
 const validCode=x=>/^NF-[A-Za-z0-9_-]{22}$/.test(x);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function receiptFor(z){
@@ -861,6 +862,7 @@ class Session{
   }
   static async create({room,name,bots},hooks){
     if(!bots&&(!globalThis.crypto?.subtle||typeof WebSocket==='undefined'))throw Error('当前窗口不支持加密联机。请使用支持 Web Crypto 和 WebSocket 的 HTML 阅读器并允许联网，或用电脑浏览器打开。');
+    if(!bots&&!players8.includes(name))throw Error('请先选择选手');
     const d={room:room||(bots?'practice':'NF-'+token()),name,identity:bots?null:await generateID()};
     if(!room)d.state=initialRoom(d.room,name,bots);
     if(d.state&&!bots)d.state.seats[0].id=d.identity.pub;
@@ -1033,6 +1035,7 @@ class Session{
       }
       else {this.armElection();this.ping(true);this.change()}
     }
+    if(this.freeNames&&!this.v)return;
     if(!this.lost&&now-this.lastSave>300000)this.persist();
     if(this.eligible&&!this.failed)this.serial(()=>this.campaign());
     if(!this.host&&now-(this.lastHost||this.started)>1500&&now-(this.lastRepair||0)>2600){
@@ -1063,6 +1066,7 @@ class Session{
       return;
     }
     if(!this.data.hostID){this.net.send(null);return}
+    if(this.freeNames&&!this.v)return;
     if(this.pending)this.pending.sent=Date.now();
     this.net.send(this.data.hostID,{
       t:'sync',relay:force||this.lost,term:this.v?.term,sid:this.v?.stamp?.id,
@@ -1102,7 +1106,9 @@ class Session{
         if(!['lobby','over'].includes(s.phase))return this.net.send(id,{t:'stop',why:'已经开局，请等本局结束后再加入。'});
         i=s.seats.indexOf(null);
         if(i<0)return this.net.send(id,{t:'stop',why:'牌桌已满 4 人，换一桌试试。'});
-        s.seats[i]={name:cleanName(x.name)||'雀友'+i,id,ready:false,online:true};dirty=true;
+        if(!players8.includes(x.name)||s.seats.some(p=>p?.name===x.name))
+          return this.net.send(id,{t:'pickName',name:x.name,free:players8.filter(n=>!s.seats.some(p=>p?.name===n))});
+        s.seats[i]={name:x.name,id,ready:false,online:true};dirty=true;
       }
       if(s.game&&x.sid===s.stamp.id&&x.term!==s.term){
         this.sendOne(i,true);return;
@@ -1133,6 +1139,10 @@ class Session{
     }
     if(x.t==='welcome'&&!this.data.hostID){if(x.rules!==RULES_ID){this.dead=true;this.issue(VERSION_NOTE);return}this.data.hostID=id;this.persist();this.ping(true);return}
     if(id!==this.data.hostID)return;
+    if(x.t==='pickName'&&!this.v&&x.name===this.data.name&&Array.isArray(x.free)){
+      this.freeNames=players8.filter(n=>x.free.includes(n));
+      this.issue('选手已被占用，请选择其他选手');return;
+    }
     if(!['state','tick','stop'].includes(x.t))return;
     if(x.t==='tick'&&x.term!=null&&x.term!==this.v?.term){this.ping(true);return}
     if(x.t==='state'&&(!x.v||x.v.id!==this.data.room||x.v.rev<(this.v?.rev||0)))return;
@@ -1160,6 +1170,8 @@ class Session{
       if(done)this.pending=null;
     }
     this.data.backup=x.backup||null;
+    if(v.phase==='over'&&!v.bots&&v.leagueRound?.[0]===v.stamp?.id&&this.data.receipt?.id===v.stamp.id)
+      ranks.observeRound?.(v.leagueRound);
     if(this.recovering){
       this.recovering=0;
       if(!changing)this.notice('已同步最新牌局');
@@ -1328,8 +1340,10 @@ const stamp=(s,cls='')=>'<span class="net '+cls+'">'+icon('wifi',16)+s+'</span>'
 const band=(lead,tools='')=>'<header class="top">'+lead+'<div class="headtools">'+tools+book()+full()+'</div></header>';
 const footer=()=>btn('fair',icon('shield',18)+'四家共同洗牌 · 局后可验牌','foot flat');
 let room=null,nickname='',joining=false,selected=-1,selectedAt='',popup='',toastTimer,previousFocus,stickyError='',openDate=0,checkData=null,lastCache=null;
-const names=['南风客','小满','阿荔','三筒','清茶','东山仔','阿榕','木棉','阿七','小竹','花城客','早茶','西关仔','阿柑','小福','阿桃','艇仔','菠萝包'];
-function rollName(){let n=names[rand(1)[0]%names.length];if(n===nickname)n=names[(names.indexOf(n)+1)%names.length];return n}
+function playerPicker(){
+  return '<select id="nickname" aria-label="选手"><option value="" disabled '+(!players8.includes(nickname)?'selected':'')+'>请选择选手</option>'+
+    players8.map(n=>'<option '+(nickname===n?'selected':'')+'>'+n+'</option>').join('')+'</select>';
+}
 function toast(s){
   const box=$('#toast');box.textContent=s;box.classList.add('active');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('active'),3100);
@@ -1466,14 +1480,14 @@ function home(skipInvite=false){
     if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
   }
   silence();pauseMusic(true);clearInterval(clockTimer);frameKey=lastRound="";
-  if(!nickname)nickname=rollName();
+  if(!players8.includes(nickname))nickname="";
   const invited=!skipInvite&&validCode(joinCode);
   document.body.classList.remove('playing');
   main.innerHTML=`<section class="screen home">
   ${band('<div class="brand">'+icon('lotus',28)+'广东麻将</div>')}
   <div class="homeBody">${hero()}<h1>南风雀馆<span class="seal">${preview?'测':'粤'}</span></h1>
   <div class="subhead">${preview?'测试版 · ':''}广东鸡平胡 · 2 番起可吃胡</div>
-  <div class="homeForm">${resumeButtons()}<div class="entry">${icon('user',20)}<label for="nickname">昵称</label><input aria-label="昵称" id="nickname" value="${e(nickname)}" maxlength="8" placeholder="输入昵称" autocomplete="off">${iconBtn('random','dice','随机昵称')}</div>
+  <div class="homeForm">${resumeButtons()}<div class="entry">${icon('user',20)}<label for="nickname">选手</label>${playerPicker()}</div>
   ${invited?'<div class="pair">'+btn('accept',icon('enter',22)+'加入好友牌桌','gold')+'</div><p class="note" style="margin-top:12px">已带入口令 · '+e(joinCode.slice(-5))+'</p>'+btn('other','其他牌桌','practice flat')
   :'<div class="pair">'+btn('create',icon('plus',23)+'创建牌桌','gold')+btn('join',icon('enter',22)+'加入牌桌','secondary')+'</div>'+btn('practice',icon('bot',19)+'单人试玩','practice flat')}
   ${btn('rank','积分榜','practice flat accent')}<div id="homeError" class="error" hidden></div></div></div>${footer()}</section>`;
@@ -1483,8 +1497,9 @@ function joinDialog(){
   $('#joincode').focus();
 }
 function friendlyName(){
-  nickname=cleanName($('#nickname')?.value||nickname)||rollName();
-  if($('#nickname'))$('#nickname').value=nickname;return nickname;
+  const value=$('#nickname')?.value;
+  nickname=players8.includes(value)?value:'';
+  return nickname;
 }
 async function connect(code='',practice=false,id='',legacy=null){
   if(joining||room)return;
@@ -1497,7 +1512,7 @@ async function connect(code='',practice=false,id='',legacy=null){
       if(!saved&&id)throw Error('座位已过期或被清除，请重新入座。');
     }
     if(saved)nickname=saved.name;
-    room=saved?new Session(saved,hooks):await Session.create({room:code,bots:practice,name:friendlyName()},hooks);
+    room=saved?new Session(saved,hooks):await Session.create({room:code,bots:practice,name:friendlyName()||(practice?'试玩':'')},hooks);
     if(!practice&&db&&!active)active=await claim(await roomId(room.data.room));
     closeDialog();openDate=Date.now();render();await room.start();
     if(!practice&&!active)storageWarning();
@@ -1639,6 +1654,7 @@ function waiting(v){
   return `<section class="screen">${head()}<div class="wrap"><div class="lantern">${icon(z?'shield':'lotus',39)}</div>
   <h2>${room.failed?'连接提示':z?(s?'合成牌墙':'锁定随机数')+' · '+n+'/4':room.host?'正在开桌':'正在入座'}</h2>
   ${room.failed?'<p class="warn">'+e(room.failed)+'</p>':'<span class="spin"></span><p class="muted">'+(z?'每家独立提供一份随机数，集齐后自动发牌。':'请稍候，正在连接牌桌。')+'</p>'+networkNote()}
+  ${room.freeNames?'<div class="pair">'+room.freeNames.map(n=>btn('pickName',n,'gold','data-name="'+n+'"')).join('')+'</div>':''}
   ${(!z&&!room.failed&&Date.now()-openDate>12500)?'<p class="note">请确认房主仍在本桌，口令与大小写完全一致。若在 iPhone 阅读器中，请检查网络访问权限，确认支持安全 WebSocket。</p>':''}
   ${!room.failed&&!room.bots?btn('reconnect',icon('rotate',18)+'重新连接','secondary'):''}${btn('quit','返回首页','soft')}</div></section>`;
 }
@@ -2114,6 +2130,7 @@ function over(v){
     <div class="totals"><div class="scorehead"><span>座位</span><span>杠分</span><span>胡分</span><span>本局</span><span>总分</span></div>
     ${four(i=>'<div class="'+(isWinner(g,i)?'winner':'')+'"><span>'+avatar(i)+'<b class="nick">'+who(v,i)+'</b>'+(v.bots?'':!v.seats[i]?'空位':!v.seats[i].online?(room.host?btn('free','释放','bare','data-i="'+i+'"'):'离线'):v.seats[i].ready?icon('check',16):'')+'</span><span>'+pretty(g.kongDelta[i])+'</span><span>'+pretty(g.out.winDelta[i])+'</span><b class="'+(g.out.delta[i]>0?'accent':'')+'">'+pretty(g.out.delta[i])+'</b><span>'+pretty(v.scores[i])+'</span></div>').join('')}</div>
     <div class="scorelinks">${btn('rank','积分榜','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('hands','四家亮牌','flat')}${btn('records','牌局记录','flat')}</div>
+    ${!v.bots&&v.leagueRound&&ranks.league?leagueProgress():''}
     ${!v.bots&&room.host&&v.seats.some(p=>!p)?invite():''}
     ${readyButton(v)}
     ${!v.bots?'<p class="note">'+ready+' / 4 已准备 · 开始下一局后会更新验牌记录</p>':''}</div></section>`;
@@ -2236,7 +2253,7 @@ function cloudPanel(list){
   if(!cloudAllowed())return '';
   const c=ranks.status();
   const info=c.busy?'同步中…':c.warning||(c.connected?(cloudUntil?'已连接 · 刷新后自动连接至 '+new Date(cloudUntil).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'已连接 · 仅本页'):'未连接');
-  return '<h3>四人云榜 · GitHub</h3><p class="muted">'+e(info)+' · 本机待传 '+c.pending+' 局</p>'+
+  return '<h3>逐局净分 · GitHub</h3><p class="muted">'+e(info)+' · 本机待传 '+c.pending+' 局</p>'+
     (c.volatile?'<p class="warn">待传记录可能无法保留，请在关闭前同步。</p>':'')+
     (c.rows?list(c.rows.slice(0,50),true)+statsButton('cloud'):'')+
     (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff',cloudUntil?'断开并忘记':'断开','soft')+'</div>':
@@ -2260,19 +2277,42 @@ function cloudUpdate(){
   if(popup==='rank')showRanks();
   else if(ranks.status().warning)toast('积分榜未同步，请在积分榜检查');
 }
+function leagueProgress(){
+  const {count,completed}=ranks.league();
+  const winners=completed.at(-1)?.filter(p=>p.rank===1).map(p=>p.name).join('、');
+  const text=count||!winners?'本场已完成 '+count+' / 8 局':'八局结算 · '+winners+' 第一名 +5 分';
+  return btn('rank',text+'　查看积分','secondary full');
+}
+function eightBoard(){
+  if(!ranks.league)return '';
+  const {totals,completed,count,current,synced,extra,ledgerVolatile}=ranks.league();
+  const table=(headers,rows)=>'<table class="rank eight"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+row.map(cell=>'<td>'+e(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+  const last=completed.at(-1);
+  const finalTable=g=>table(['名次','选手','净分','胜局','积分'],g.map(p=>[p.rank,p.name,pretty(p.net),p.wins,pretty(p.award)]));
+  const info=synced?'云榜已载入'+(extra?' · 含 '+extra+' 局本机补充记录':''):'历史起分 + 本机记录 · 连接云榜可合并其他房间';
+  return '<div class="leagueBoard"><div class="between"><strong>八局积分榜</strong><small>新增 '+completed.length+' 场</small></div>'+
+    table(['选手','积分','胜场数','胜局数'],totals.map(p=>[p.name,p.points,p.matches,p.wins]))+
+    '<p class="muted">'+info+'</p>'+(ledgerVolatile?'<p class="warn">部分本机记录未能保存，请核对云榜。</p>':'')+
+    '<div class="between"><strong>本场进度</strong><b>'+count+' / 8 局</b></div>'+
+    '<div class="eightTrack">'+many(8,i=>'<i class="'+(i<count?'lit':'')+'"></i>')+'</div>'+
+    (count?table(['选手','净分','胜局','单局最高'],current.map(p=>[p.name,pretty(p.net),p.wins,pretty(p.high)])):'')+
+    (last?'<h3>上场结算</h3>'+finalTable(last):'')+
+    '<details><summary>计分规则</summary><p>跨房累计，每 8 局一场，流局也计入。净分大于 0 即记胜局，含杠分。依次按累计净分、胜局数、单局最高净分排名。前四名加 5、3、1、0 分，第一名记一胜场。完全相同则并列同奖，下一名跳位。</p></details></div>';
+}
 function showRanks(){
   const v=room?.v,owner=!room||room.host;
   const history=owner?ranks.snapshot():v?.ranking;
   function list(rows,stats){
     if(!rows.length)return '<p class="muted">暂无战绩</p>';
-    return '<table class="rank"><thead><tr><th>名次</th><th>昵称</th><th>积分</th>'+(stats?'<th>局数</th><th>胡牌</th><th>胜率</th>':'')+'</tr></thead><tbody>'+
+    return '<table class="rank"><thead><tr><th>名次</th><th>昵称</th><th>净分</th>'+(stats?'<th>局数</th><th>胡牌</th><th>胡牌率</th>':'')+'</tr></thead><tbody>'+
       rows.map((p,i)=>'<tr><td>'+(i+1)+'</td><td>'+e(p.name)+'</td><td>'+pretty(p.score)+'</td>'+(stats?'<td>'+p.games+'</td><td>'+p.wins+'</td><td>'+Math.round(100*p.wins/p.games)+'%</td>':'')+'</tr>').join('')+'</tbody></table>';
   }
   const current=v?v.seats.map((p,i)=>p&&{name:p.name,score:v.scores[i]}).filter(Boolean).sort((a,b)=>b.score-a.score):[];
-  dialog('rank','积分榜',(v?'<h3>本桌总分</h3>'+list(current,false):'')+
-    (v?.bots?'<p>单人试玩不计入历史。</p>':cloudPanel(list)+'<h3>'+(room?'房主':'本机')+'历史 · 前 50 名</h3>'+
+  dialog('rank','积分榜',(v?.bots?'':eightBoard())+(v?'<h3>本桌总分</h3>'+list(current,false):'')+
+    (v?.bots?'<p>单人试玩不计入历史。</p>':cloudPanel(list)+'<h3>'+(room?'房主':'本机')+'净分历史 · 前 50 名</h3>'+
     (history?list(history.rows,true):'<p>暂无房主数据</p>')+
-    '<p class="muted">仅统计好友牌桌。同名合并，胜率按胡牌局数计算。房主会向同桌分享历史榜。</p>'+
+    '<p class="muted">仅统计好友牌桌。同名合并，胡牌率按胡牌局数计算。房主会向同桌分享历史榜。</p>'+
     (history?.temporary?'<p class="warn">本地存储不可用，当前记录仅在本页有效。</p>':'')+
     (owner?statsButton('local'):'')+
     (owner&&history?.rows.length?btn('resetRank','清空本机战绩','flat warn'):'')));
@@ -2383,7 +2423,10 @@ async function clickButton(b){
       break;
     case 'rules':rules();break;
     case 'fair':fair();break;
-    case 'random':nickname=rollName();$('#nickname').value=nickname;break;
+    case 'pickName':
+      if(room&&!room.v&&room.freeNames?.includes(d.name)){
+        nickname=room.data.name=d.name;room.freeNames=null;room.failed='';room.ping(true);render();
+      }break;
     case 'resume':connect('',false,d.id);break;
     case 'removeSeat':
       dialog('remove','清除本机座位？','<p>不会解散牌桌。清除后无法恢复原座位，其他玩家可能需要等待。</p><div class="pair">'+btn('close','取消','soft')+btn('erase','清除','alert','data-id="'+d.id+'"')+'</div>');break;
@@ -2393,7 +2436,7 @@ async function clickButton(b){
     case 'practice':connect('',true);break;
     case 'accept':connect(joinCode);break;
     case 'other':friendlyName();home(true);break;
-    case 'join':friendlyName();joinDialog();break;
+    case 'join':if(friendlyName())joinDialog();else toast('请先选择选手');break;
     case 'dojoin':{
       const code=$('#joincode').value.match(/NF-[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/);
       if(code)connect(code[0]);else $('#joinerr').textContent='口令格式不对，请复制 NF- 开头的完整口令。';
@@ -2435,7 +2478,7 @@ async function clickButton(b){
     case 'cloudSync':if(cloudAllowed())ranks.sync();break;
     case 'cloudOff':if(cloudAllowed()){resetCloudSession();ranks.disconnect()}break;
     case 'resetRank':
-      if(!room||room.host)dialog('resetRank','清空本机战绩？','<p>将清空本机历史和待传记录，无法撤销。已上传的云榜、本桌总分不变。</p>'+btn('close','取消')+btn('confirmRank','确认清空','secondary'));
+      if(!room||room.host)dialog('resetRank','清空本机战绩？','<p>将清空本机历史、八局记录和待传记录，无法撤销。已上传的云榜、本桌总分不变。</p>'+btn('close','取消')+btn('confirmRank','确认清空','secondary'));
       break;
     case 'confirmRank':
       if(popup==='resetRank'&&(!room||room.host)){

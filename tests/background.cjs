@@ -11,6 +11,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    p.on('pageerror',e=>{errors.push(e.message);console.error(i,e.message)});
    await p.goto(url);
    await wait(i,'T.r||document.querySelector("#nickname")');
+   if(await p.locator('select#nickname').count())await p.selectOption('#nickname',['xxd','pxb','lyt','zsc'][i]);
    return p;
  }
  try{
@@ -39,7 +40,11 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    const link=await read(0,'T.tableURL(T.r.data.room)');
    assert(link.startsWith(base+'#room='));
    for(let i=1;i<4;i++){
-     await open(i,link);await click(i,'accept');await wait(i,'T.a?.saved');
+     await open(i,link);
+     if(i===1){
+       await pages[i].selectOption('#nickname','xxd');await click(i,'accept');
+       await wait(i,'T.r?.freeNames?.length===3');await click(i,'pickName');
+     }else await click(i,'accept');await wait(i,'T.a?.saved');
      await click(i,'ready');
    }
    await wait(0,'T.r.v.seats.every(p=>p?.ready)');

@@ -41,8 +41,8 @@ function createRanks(){
     s.rankId=s.stamp.id;
   }
   // Only this device's host settlements are queued. Never include s.id (the invite).
-  const repo='P2Axelrod/mj-king-data',path='/contents/'+(key.includes('/test/')?'test':'live')+'/scores-v2.json';
-  const legacyPath=path.replace('v2.json','v1.json');
+  const repo='P2Axelrod/mj-king-data',path='/contents/'+(key.includes('/test/')?'test':'live')+'/scores-v3.json';
+  const legacyPath=path.replace('v3.json','v1.json'),prevPath=path.replace('v3.json','v2.json');
   const request=globalThis.fetch?.bind(globalThis);
   const queueKey=key+'/outbox';
   let credential='',cloud=null,warning='',busy=false,epoch=0,notify=()=>{},retry,volatile=false;
@@ -82,6 +82,56 @@ function createRanks(){
       if(prev.length>=r.length)return false;
     }
     rounds.set(id,r);return true;
+  }
+  // Opening figures are applied once when deriving the standings, never uploaded as games.
+  const opening=[['xxd',55,5,51],['pxb',40,5,49],['lyt',34,4,45],['zsc',51,6,48]];
+  const members=opening.map(x=>x[0]);
+  const ledgerKey=key+'/league';
+  let ledger=new Map(),cloudLeague=null,ledgerVolatile=false;
+  function eligible(r){
+    return r.length===5&&members.every(name=>r.slice(1).some(p=>p[0]===name));
+  }
+  try{ledger=parse(JSON.parse(localStorage.getItem(ledgerKey)||'[]'))}catch{ledgerVolatile=true}
+  function observeRound(record){
+    if(!record)return;
+    try{
+      const [id,r]=check(record);
+      if(!eligible(r)||!merge(ledger,id,r))return;
+      localStorage.setItem(ledgerKey,JSON.stringify([...ledger]));
+    }catch{ledgerVolatile=true}
+  }
+  function standings(records){
+    const totals=opening.map(([name,points,matches,wins])=>({name,points,matches,wins}));
+    const blank=()=>members.map(name=>({name,net:0,wins:0,high:-Infinity}));
+    let group=blank(),count=0;
+    const completed=[];
+    const order=(a,b)=>b.net-a.net||b.wins-a.wins||b.high-a.high;
+    const rounds=[...records].filter(([,r])=>eligible(r))
+      .sort(([i,a],[j,b])=>a[0]-b[0]||(i<j?-1:i>j?1:0));
+    for(const [,r] of rounds){
+      for(const [name,score] of seatsOf(r)){
+        const i=members.indexOf(name),p=group[i];
+        p.net+=score;p.high=Math.max(p.high,score);
+        if(score>0){p.wins++;totals[i].wins++}
+      }
+      if(++count<8)continue;
+      group.sort(order);
+      group.forEach((p,i)=>{
+        p.rank=i&&order(group[i-1],p)===0?group[i-1].rank:i+1;
+        p.award=[5,3,1,0][p.rank-1];
+        const row=totals[members.indexOf(p.name)];
+        row.points+=p.award;if(p.rank===1)row.matches++;
+      });
+      completed.push(group);group=blank();count=0;
+    }
+    totals.sort((a,b)=>b.points-a.points||b.matches-a.matches||b.wins-a.wins);
+    return {totals,completed,count,current:group.sort(order)};
+  }
+  function league(){
+    const combined=new Map(cloudLeague||[]);
+    for(const [id,r] of ledger)if(!combined.has(id))combined.set(id,r);
+    for(const [id,r] of outbox)if(!combined.has(id))combined.set(id,r);
+    return {...standings(combined),synced:!!cloudLeague,extra:combined.size-(cloudLeague?.size||0),ledgerVolatile};
   }
   function summary(rounds,prefix=''){
     const players=new Map(),history=[];
@@ -135,7 +185,11 @@ function createRanks(){
       const counts=['k','a','b'].map(k=>(s.game.m?.[i]||[]).filter(x=>x.k===k).length);
       return [name,out.delta[i],+!!win,kind,...counts,win?.fan??null,win?.traits?.[0]||''];
     });
-    const record=check([s.stamp.id,[Date.now(),...seats]]);
+    const record=check([s.stamp.id,[s.endedAt||Date.now(),...seats]]);
+    if(eligible(record[1])){
+      s.leagueRound=record;
+      observeRound(record);
+    }
     const [id,r]=record;
     outbox.set(id,r);remember(id,r);
     if(credential)queueMicrotask(sync);
@@ -145,7 +199,7 @@ function createRanks(){
     return {connected:!!credential,busy,warning,pending:outbox.size,volatile,rows:cloud&&summary(cloud).rows};
   }
   function disconnect(){
-    epoch++;clearTimeout(retry);credential='';cloud=null;busy=false;warning='';notify();
+    epoch++;clearTimeout(retry);credential='';cloud=null;cloudLeague=null;busy=false;warning='';notify();
   }
   async function api(url,version,body){
     if(version!==epoch||!credential)throw Error();
@@ -157,7 +211,7 @@ function createRanks(){
         headers:{Authorization:'Bearer '+credential,Accept:'application/vnd.github+json',...(body?{'Content-Type':'application/json'}:{})},
         body:body?JSON.stringify(body):undefined
       });
-      if(r.status===404&&(url===path||url===legacyPath)&&!body)return null;
+      if(r.status===404&&(url===path||url===legacyPath||url===prevPath)&&!body)return null;
       if(!r.ok)throw Object.assign(Error(({401:'令牌无效或已过期',403:'权限不足或请求受限',404:'找不到私有仓库，请检查邀请和授权',409:'版本冲突，请重试',422:'写入冲突或文件无效'})[r.status]||'GitHub 暂不可用'),{status:r.status});
       return await r.json();
     }finally{clearTimeout(timer)}
@@ -178,6 +232,7 @@ function createRanks(){
           return parse(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0)))));
         };
         const old=decode(await api(legacyPath,version));
+        for(const [id,r] of decode(await api(prevPath,version)))merge(old,id,r);
         const file=await api(path,version);
         if(version!==epoch)return;
         const rounds=decode(file),combined=new Map(old);
@@ -197,13 +252,13 @@ function createRanks(){
           }catch(err){if(n<2&&[409,422].includes(err.status))continue;throw err}
         }
         if(version!==epoch)return;
-        cloud=combined;
+        cloud=combined;cloudLeague=rounds;
         for(const [id,seats] of batch)if(outbox.get(id)===seats){outbox.delete(id);remember(id,null)}
         again=outbox.size>0;break;
       }
     }catch(err){
       if(version!==epoch)return;
-      if(err.status===401||err.status===404||err.message.includes('仓库非私有')){credential='';cloud=null}
+      if(err.status===401||err.status===404||err.message.includes('仓库非私有')){credential='';cloud=null;cloudLeague=null}
       warning=err instanceof TypeError||err instanceof SyntaxError||err.name==='AbortError'?'网络或文件异常，未确认同步':err.message;
       if(credential&&(err.status>=500||err instanceof TypeError||err.name==='AbortError'))retry=setTimeout(sync,60000);
     }finally{
@@ -216,5 +271,5 @@ function createRanks(){
     disconnect();notify=cb;credential=secret;
     return sync();
   }
-  return {snapshot,details,settle,connect,disconnect,status,sync,clear(){disconnect();for(const id of outbox.keys())remember(id,null);outbox.clear();save({rows:[],ids:read().ids})}};
+  return {snapshot,details,settle,league,observeRound,connect,disconnect,status,sync,clear(){disconnect();ledger.clear();try{localStorage.removeItem(ledgerKey)}catch{}for(const id of outbox.keys())remember(id,null);outbox.clear();save({rows:[],ids:read().ids})}};
 }

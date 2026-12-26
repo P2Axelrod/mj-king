@@ -1,0 +1,28 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--disable-gpu']});
+ try{
+ const p=await b.newPage({viewport:{width:360,height:760}});
+ await p.route('**/*',route=>{
+  const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
+  if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();','window.r=ranks;bootArt();')});
+  return ['style.css','index.html','ranks.js'].includes(file)?route.fulfill({path:file}):route.abort();
+ });
+ await p.goto('https://p2axelrod.github.io/mj-king/test/');
+ await p.waitForSelector('#nickname');
+ assert.deepEqual(await p.locator('#nickname option:not(:disabled)').allTextContents(),['xxd','pxb','lyt','zsc']);
+ assert.equal(await p.locator('input#nickname').count(),0);
+ await p.click('[data-do=create]');await p.waitForSelector('#homeError:not([hidden])',{timeout:3000});
+ await p.click('[data-do=rank]');
+ assert.deepEqual(await p.locator('.leagueBoard table:first-of-type tbody tr').allTextContents(),['xxd55551','zsc51648','pxb40549','lyt34445']);
+ await p.evaluate(()=>{for(let i=0;i<9;i++)r.settle({id:'test',stamp:{id:String(i).padStart(22,'a')},phase:'over',seats:['xxd','pxb','lyt','zsc'].map(name=>({name})),game:{out:{delta:[3,-2,0,-1],w:0}}})});
+ await p.reload();await p.click('[data-do=rank]');
+ assert.match(await p.locator('.leagueBoard').innerText(),/1 \/ 8 局/);
+ assert.equal(await p.locator('.leagueBoard table').count(),3);
+ for(const width of [320,360,390,430]){
+  await p.setViewportSize({width,height:760});
+  assert(await p.locator('.modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
+ }
+ console.log('Fixed roster, initial and 9-round standings, small-screen layout OK');
+ }finally{await b.close()}
+})();

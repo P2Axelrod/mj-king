@@ -11,6 +11,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    p.on('pageerror',e=>{errors.push(e.message);console.error(i,e.message)});
    await p.goto(url);
    await wait(i,'T.r||document.querySelector("#nickname")');
+   if(await p.locator('select#nickname').count())await p.selectOption('#nickname',['xxd','pxb','lyt','zsc'][i]);
    return p;
  }
  try{
@@ -79,19 +80,19 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      assert.equal(await read(i,"T.transaction('readonly',s=>s.count())"),0);
    }
    console.log('Disband cleared records');
-   await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
    await click(h,'exit');await click(h,'temporary');
    await wait(h,'!T.a');
    await read(h,`T.transaction('readwrite',s=>{const q=s.openCursor();q.onsuccess=()=>q.result.update({...q.result.value,until:1})})`);
    await pages[h].reload();await wait(h,'document.querySelector("#nickname")');
    assert.equal(await read(h,"T.transaction('readonly',s=>s.count())"),0);
    console.log('Expiration OK');
-   await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
    await click(h,'exit');await click(h,'temporary');await wait(h,'!T.a');
    await click(h,'removeSeat');await click(h,'erase');
    await wait(h,'!document.querySelector("[data-do=resume]")');
    assert.equal(await read(h,"T.transaction('readonly',s=>s.count())"),0);
-   await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
    const invite=await read(h,'T.tableURL(T.r.data.room)');
    const visitor=(h+1)%4;
    await pages[visitor].close();await open(visitor,invite);await click(visitor,'accept');

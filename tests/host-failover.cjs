@@ -2,7 +2,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const source=fs.readFileSync('game.js','utf8').split('const $=s=>document.querySelector')[0]
  .replace(/const routes=.*;/,'const routes=[];');
-const factory=new Function('BroadcastChannel',fs.readFileSync('ranks.js','utf8')+'\nreturn '+source+'const ranks=createRanks();return {Session,botMove,verify,newTable,freshDeck,options,waitingForPlayer,look,doMove};})();');
+const factory=new Function('BroadcastChannel',fs.readFileSync('ranks.js','utf8')+'\nreturn '+source+'const ranks=createRanks();return {ranks,Session,botMove,verify,newTable,freshDeck,options,waitingForPlayer,look,doMove};})();');
 const pages=[],errors=[];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function add(i,saved=null){
@@ -14,7 +14,7 @@ async function add(i,saved=null){
  const test=page.test=factory(Local);
  const hooks={notice(){},save(){},change(r){if(r.failed)errors.push(r.failed)}};
  const r=test.r=saved?new test.Session(saved,hooks):await test.Session.create(
-   {name:'player'+i,room:i?pages[0].test.r.data.room:'',bots:false},hooks);
+   {name:['xxd','pxb','lyt','zsc'][i],room:i?pages[0].test.r.data.room:'',bots:false},hooks);
  pages[i]=page;await r.start();
 }
 const seat=i=>pages[i].test.r;
@@ -70,6 +70,7 @@ async function solo(){
  await wait(()=>pages.every(p=>p.test.r.v.phase==='over'));
  for(let i=0;i<4;i++){
    const player=seat(i);
+   assert.equal(pages[i].test.ranks.league().count,1);
    assert.equal((await pages[i].test.verify(player.v,player.data.receipt)).ok,true);
    if(i!==remaining)player.action('ready',true);
  }

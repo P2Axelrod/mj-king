@@ -19,9 +19,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      if(revoked)return respond(401,{});
      if(offline)return respond(503,{});
      if(url.pathname==='/repos/'+repo)return respond(200,{private:privateRepo,full_name:repo});
-     if(url.pathname.endsWith('/scores-v1.json')){assert.equal(req.method(),'GET');const legacy=[['L'.repeat(22),[['东',-6,0],['南',6,1],['西',0,0],['北',0,0]]]];
+     if(url.pathname.endsWith('/scores-v1.json')){assert.equal(req.method(),'GET');const legacy=[['L'.repeat(22),[['xxd',-6,0],['pxb',6,1],['lyt',0,0],['zsc',0,0]]]];
        return respond(200,{type:'file',encoding:'base64',sha:'old',content:Buffer.from(JSON.stringify(legacy)).toString('base64')})}
-     assert.equal(url.pathname,'/repos/'+repo+'/contents/test/scores-v2.json');
+     if(url.pathname.endsWith('/scores-v2.json')){assert.equal(req.method(),'GET');return respond(404,{})}
+     assert.equal(url.pathname,'/repos/'+repo+'/contents/test/scores-v3.json');
      if(req.method()==='GET')return sha?respond(200,{type:'file',encoding:'base64',sha:String(sha),content:Buffer.from(JSON.stringify(records)).toString('base64')}):respond(404,{});
      const body=req.postDataJSON();
      assert.equal(body.sha,sha?String(sha):undefined);
@@ -47,7 +48,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    await click('cloudConnect');
    await wait('r.status().connected||r.status().warning');
  }
- const score=(mark,bonus=1)=>p.evaluate(([mark,bonus])=>r.settle({phase:'over',id:'NF-'+'x'.repeat(22),stamp:{id:mark.repeat(22)},seats:['东','南','西','北'].map(name=>({name})),game:{h:['private_hand'],out:{w:0,delta:[3*bonus,-bonus,-bonus,-bonus]}}}),[mark,bonus]);
+ const score=(mark,bonus=1)=>p.evaluate(([mark,bonus])=>r.settle({phase:'over',id:'NF-'+'x'.repeat(22),stamp:{id:mark.repeat(22)},seats:['xxd','pxb','lyt','zsc'].map(name=>({name})),game:{h:['private_hand'],out:{w:0,delta:[3*bonus,-bonus,-bonus,-bonus]}}}),[mark,bonus]);
  await p.goto(base);await p.waitForSelector('[data-do=rank]');
  await score('A');await p.reload();await click('rank');
  privateRepo=false;await login();assert.equal(writes,0);await wait('r.status().pending===1&&!r.status().connected');
@@ -59,6 +60,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  await p.evaluate(()=>localStorage.clear());await p.reload();await click('rank');await login();
  assert.equal(await p.evaluate(()=>r.status().rows[0].score),6);
  assert.equal(await p.evaluate(()=>r.snapshot().rows.length),0);
+ assert.equal(await p.evaluate(()=>r.league().count),4);
+ assert.equal(await p.evaluate(()=>r.league().totals.find(x=>x.name==='xxd').wins),55);
  await p.locator('[data-do=statistics][data-source=cloud]').click({timeout:3000});
  assert.equal(await p.locator('.statCard').count(),4);
  assert((await p.locator('.statCard').first().innerText()).includes('自摸'));
