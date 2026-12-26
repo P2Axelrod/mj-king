@@ -481,3 +481,16 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
  .wing .decorated .pSub{grid-column:2;grid-row:2}
  .wing .decorated .mjTitle{grid-column:1/3;grid-row:3;text-align:center}
 }
+.monthKing{margin:14px 0 18px;padding:12px;border:1px solid #dfbf755e;border-radius:12px;background:linear-gradient(130deg,#3e4327,#133b31 65%);text-align:left}
+.monthKing .between{flex-wrap:wrap;gap:5px}
+.monthKing strong{display:flex;gap:6px;align-items:center}
+.monthKing svg{width:22px;height:16px}
+.monthLead,.lastKing{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;margin-top:12px;color:#ffe4ac}
+.monthScores{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;font-size:13px;margin-top:7px}
+.monthScores div{border-radius:7px;background:#052c28a3;padding:5px 0}
+.monthScores b{display:block;font-size:19px}
+.monthScores .monthFirst{color:#33280f;background:#f4d493}
+.lastKing{border-top:1px solid #f3cd7a38;padding-top:10px}
+.monthResult{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:baseline;font-size:14px;margin-top:6px;overflow-wrap:anywhere}
+.monthResult span{color:#ffe4ac}
+.monthKing .muted{margin-bottom:0;line-height:1.55}
