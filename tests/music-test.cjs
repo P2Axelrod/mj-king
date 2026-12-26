@@ -14,6 +14,7 @@ const {chromium}=require('playwright');
     return ['style.css','index.html','ranks.js','teahouse.mp3'].includes(file)?route.fulfill({path:file}):route.abort();
   });
   await p.addInitScript(()=>{
+    localStorage.setItem('nf-audio-test','mandarin');
     Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{}});
     Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[],speak:u=>window.utter=u,cancel(){}}});
   });

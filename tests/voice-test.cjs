@@ -9,6 +9,7 @@ const {chromium}=require('playwright');
   const errors=[];
   p.on('pageerror',err=>errors.push(err.message));
   await p.addInitScript(()=>{
+    localStorage.setItem('nf-audio-test','mandarin');
     window.words=[];
     Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{constructor(text){this.text=text}}});
     Object.defineProperty(window,'speechSynthesis',{value:{

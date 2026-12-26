@@ -317,7 +317,11 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
  .wing,.wing.east{flex-direction:column;justify-content:center;gap:12px}
  .wing .op{max-width:100%;gap:5px}.wing .player{flex-direction:column;min-width:min(82px,22.8vw);padding:6px 3px;gap:2px}
  .wing .player .avatar{width:32px;height:32px}.wing .pName{justify-content:center}.wing .pSub{text-align:center}
- .wing .concealed{display:none}.wing .rowBack:has(.sets:empty){display:none}
+ .wing .rowBack{width:100%;gap:6px}
+ .wing .concealed{display:grid;grid-template-columns:repeat(7,min(3vw,1.65vh,17px));gap:4px 1px;justify-content:center}
+ .wing .concealed>i{width:100%;height:min(4.2vw,2.31vh,24px);border-radius:2px;border-color:#b5ebc9b0;box-shadow:inset 0 0 0 1px #036c55aa,0 2px #d2c29c}
+ .wing .concealed>i.separate{transform:translateX(3px);border-color:#ffdc91}
+ .wing .concealed:has(>i:only-child){display:flex;width:min(3vw,1.65vh,17px)}
  .wing .sets{--w:min(4.2vw,2.38vh,23px);gap:5px;max-width:100%}
  .wing .nick{max-width:15vw}.river:empty{display:none}.river.straight{--w:min(5.51vw,2.82vh,34px)}
  .controls{gap:clamp(11px,1.9vh,17px)}.turnBar{flex-direction:column;gap:2px;align-items:stretch}
@@ -402,3 +406,10 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .rank td:nth-child(2){overflow-wrap:anywhere;max-width:7em}
 .rank th,.rank tbody tr:first-child,.rank td:nth-child(3){color:#efcc8a}
 .homeForm .practice+.practice{margin-left:16px}
+
+@media(orientation:portrait) and (max-height:730px){
+ .wing,.wing.east{gap:6px}
+ .wing .sets{gap:3px;--w:2vh}
+ .wing .rowBack{gap:4px}
+ .wing .river.lateral{--w:min(4.6vw,2.2vh)}
+}
