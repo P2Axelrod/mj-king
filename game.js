@@ -1378,11 +1378,13 @@ function toast(s){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('active'),3100);
 }
 function dialog(type,title,html,wide=false){
+  if(popup==='rank')clearTimeout(monthTimer);
   if(!popup)previousFocus=document.activeElement;
   popup=type;overlay.innerHTML='<section class="modal '+(wide?'large':'')+'" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="modHead"><h2 id="dialogTitle">'+title+'</h2>'+iconBtn('close','x','关闭')+'</div><div class="modBody">'+html+'</div></section>';
   main.inert=true;overlay.querySelector('input, .modBody button, .modHead button')?.focus({preventScroll:true});
 }
 function closeDialog(){
+  if(popup==='rank')clearTimeout(monthTimer);
   if(popup==='sound')silence();
   overlay.innerHTML='';main.inert=false;popup='';
   if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
@@ -2321,9 +2323,34 @@ function leagueProgress(){
   const text=count||!winners?'本场已完成 '+count+' / 8 局':'八局结算 · '+winners+' 第一名 +5 分';
   return btn('rank',text+'　查看积分','secondary full');
 }
+function monthBoard({monthly:m,champions}){
+  const label=key=>key.slice(0,4)+' 年 '+Number(key.slice(5))+' 月';
+  const winners=month=>'<b>'+e(month.leaders.join('、'))+'</b><span>'+month.rows[0].points+' 分</span>';
+  const history=champions.map(item=>'<div class="monthResult"><small>'+item.key+'</small>'+winners(item)+'</div>');
+  const lead=m.leaders.length>1?'并列领先':'暂时领先';
+  return '<section class="monthKing" data-month="'+m.key+'">'+
+    '<div class="between"><strong>'+crown+'月度 MJ King</strong><small>'+label(m.key)+'</small></div>'+
+    (m.leaders.length?'<div class="monthLead">'+lead+' · '+e(m.leaders.join('、'))+'<small>'+(m.opening?'含线下积分 · 新增 ':'已结算 ')+m.sets+' 场</small></div>'+
+      '<div class="monthScores">'+m.rows.map(p=>'<div'+(m.leaders.includes(p.name)?' class="monthFirst"':'')+'>'+e(p.name)+'<b>'+p.points+'</b></div>').join('')+'</div>':
+      '<p class="muted">本月还没有结算满 8 局的场次。</p>')+
+    (history.length?'<div class="lastKing">最近一期冠军'+(champions[0].leaders.length>1?' · 并列':'')+'</div>'+history[0]:'')+
+    (history.length>1?'<details><summary>更早的月度冠军</summary>'+history.slice(1).join('')+'</details>':'')+
+    '<p class="muted">北京时间月底按当月积分评选，同分并列。每场积分归第 8 局结算月。2026 年 12 月含线下原始积分。</p></section>';
+}
+// Recalculate just the monthly panel at midnight without disturbing cloud inputs.
+let monthTimer;
+function watchMonth(){
+  clearTimeout(monthTimer);
+  const panel=overlay.querySelector('.monthKing');
+  if(!panel)return;
+  const now=Date.now(),d=new Date(now+28800000);
+  if(panel.dataset.month!==d.toISOString().slice(0,7))panel.outerHTML=monthBoard(ranks.league(now));
+  const next=Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)-28800000;
+  monthTimer=setTimeout(watchMonth,Math.min(DAY,next-now+50));
+}
 function eightBoard(){
   if(!ranks.league)return '';
-  const {totals,completed,count,current,synced,extra,ledgerVolatile}=ranks.league();
+  const board=ranks.league(),{totals,completed,count,current,synced,extra,ledgerVolatile}=board;
   const table=(headers,rows,tiers=[],nameCol=0)=>'<table class="rank eight"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
     rows.map((row,i)=>'<tr>'+row.map((cell,j)=>'<td>'+e(cell)+(j===nameCol&&tiers[i]?'<div>'+award(tiers[i])+'</div>':'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   const last=completed.at(-1);
@@ -2332,6 +2359,7 @@ function eightBoard(){
   return '<div class="leagueBoard"><div class="between"><strong>八局积分榜 · 总榜称号</strong><small>新增 '+completed.length+' 场</small></div>'+
     table(['选手','积分','胜场数','胜局数'],totals.map(p=>[p.name,p.points,p.matches,p.wins]),totals.map((_,i)=>totalTier(totals,i)))+
     '<p class="muted">'+info+'</p>'+(ledgerVolatile?'<p class="warn">部分本机记录未能保存，请核对云榜。</p>':'')+
+    monthBoard(board)+
     '<div class="between"><strong>本场进度</strong><b>'+count+' / 8 局</b></div>'+
     '<div class="eightTrack">'+many(8,i=>'<i class="'+(i<count?'lit':'')+'"></i>')+'</div>'+
     (count?table(['选手','净分','胜局','单局最高'],current.map(p=>[p.name,pretty(p.net),p.wins,pretty(p.high)])):'')+
@@ -2354,6 +2382,7 @@ function showRanks(){
     (history?.temporary?'<p class="warn">本地存储不可用，当前记录仅在本页有效。</p>':'')+
     (owner?statsButton('local'):'')+
     (owner&&history?.rows.length?btn('resetRank','清空本机战绩','flat warn'):'')));
+  watchMonth();
 }
 function render(){
   if(popup==='rank'||popup==='resetRank'||popup==='statistics'){
@@ -2545,6 +2574,7 @@ function background(){
 function foreground(){
   expireCloud();
   if(document.hidden)return;
+  if(popup==='rank')watchMonth();
   if(room?.sleepAt){
     selected=-1;
     if(popup==='skipwin')closeDialog();
