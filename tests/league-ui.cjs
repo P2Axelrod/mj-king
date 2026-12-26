@@ -14,11 +14,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  assert.equal(await p.locator('input#nickname').count(),0);
  await p.click('[data-do=create]');await p.waitForSelector('#homeError:not([hidden])',{timeout:3000});
  await p.click('[data-do=rank]');
- assert.deepEqual(await p.locator('.leagueBoard table:first-of-type tbody tr').allTextContents(),['xxd55551','zsc51648','pxb40549','lyt34445']);
- await p.evaluate(()=>{for(let i=0;i<9;i++)r.settle({id:'test',stamp:{id:String(i).padStart(22,'a')},phase:'over',seats:['xxd','pxb','lyt','zsc'].map(name=>({name})),game:{out:{delta:[3,-2,0,-1],w:0}}})});
+ assert.deepEqual(await p.locator('.leagueBoard table:first-of-type tbody tr').allTextContents(),['xxdMJ King55551','zscMJ Prince51648','pxbMJ Worker40549','lytMJ ATM34445']);
+ await p.evaluate(()=>{for(let i=0;i<9;i++)r.settle({id:'test',stamp:{id:String(i).padStart(22,'a')},phase:'over',seats:['xxd','pxb','lyt','zsc'].map(name=>({name})),game:{out:{delta:[-2,3,0,-1],w:1}}})});
  await p.reload();await p.click('[data-do=rank]');
  assert.match(await p.locator('.leagueBoard').innerText(),/1 \/ 8 局/);
  assert.equal(await p.locator('.leagueBoard table').count(),3);
+ assert.deepEqual(await p.locator('.eight:last-of-type tbody td:nth-child(2)').allTextContents(),['pxbMJ King','lytMJ Prince','zscMJ Worker','xxdMJ ATM']);
+ assert.equal(await p.locator('.eight:first-of-type tbody td:first-child').first().innerText().then(t=>t.split('\n')[0]),'xxd');
  for(const width of [320,360,390,430]){
   await p.setViewportSize({width,height:760});
   assert(await p.locator('.modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
