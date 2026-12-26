@@ -40,6 +40,11 @@ jobs:
             test -s test/teahouse.mp3
             git add -- test/teahouse.mp3
           fi
+          if git cat-file -e "$rev:calls-yue.mp3" 2>/dev/null; then
+            git show "$rev:calls-yue.mp3" > test/calls-yue.mp3
+            test -s test/calls-yue.mp3
+            git add -- test/calls-yue.mp3
+          fi
           node --check test/game.js
           node --check test/ranks.js
           git add -- test/index.html test/style.css test/ranks.js test/game.js
