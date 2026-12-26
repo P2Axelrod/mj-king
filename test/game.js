@@ -2118,6 +2118,35 @@ function over(v){
     ${readyButton(v)}
     ${!v.bots?'<p class="note">'+ready+' / 4 已准备 · 开始下一局后会更新验牌记录</p>':''}</div></section>`;
 }
+function cloudAllowed(){
+  return !!ranks.status&&window.top===window&&location.origin==='https://p2axelrod.github.io'&&
+    /^\/mj-king\/(test\/)?(index\.html)?$/.test(location.pathname);
+}
+function cloudPanel(list){
+  if(!cloudAllowed())return '';
+  const c=ranks.status();
+  const info=c.busy?'同步中…':c.warning|| (c.connected?'已连接':'未连接');
+  return '<h3>四人云榜 · GitHub</h3><p class="muted">'+e(info)+' · 本机待传 '+c.pending+' 局</p>'+
+    (c.volatile?'<p class="warn">待传记录可能无法保留，请在关闭前同步。</p>':'')+
+    (c.rows?list(c.rows.slice(0,50),true):'')+
+    (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff','断开','soft')+'</div>':
+     room?'<p>请在首页的积分榜连接 GitHub。房主结算后可回首页补传。</p>':btn('cloudOpen','连接私有仓库','secondary full'))+
+    '<p class="muted">本机当房主的好友局会保留待传记录。连接后自动补传，按昵称统计，试玩不计入。云榜仅在已授权设备显示。</p>';
+}
+function cloudLogin(){
+  if(room||!cloudAllowed())return;
+  dialog('cloud','连接私有积分榜',
+    '<p>P2Axelrod/mj-king-data · '+(preview?'测试':'正式')+'榜</p>'+
+    '<p>本次打开网页期间，会自动上传本机作为房主的结算，包括待传的 '+ranks.status().pending+' 局。仓库成员可查看四人昵称、分数变化、胡牌标记和随机局号。旧版累计分不上传。</p>'+
+    '<p>仅使用自己的短期 GitHub 令牌。仓库所有者请仅授权此仓库 Contents 读写。协作者使用经典令牌的 repo 权限范围更大，可访问其他私有仓库，请谨慎选择。</p>'+
+    '<div class="entry"><input id="cloudKey" type="password" aria-label="GitHub 访问令牌" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="本次使用的访问令牌"></div>'+
+    '<p class="muted">令牌只在本页内存使用，刷新后需重新连接。不要分享令牌。</p>'+
+    '<div class="pair">'+btn('rank','取消','soft')+btn('cloudConnect','连接并同步','gold')+'</div>');
+}
+function cloudUpdate(){
+  if(popup==='rank')showRanks();
+  else if(ranks.status().warning)toast('积分榜未同步，请在积分榜检查');
+}
 function showRanks(){
   const v=room?.v,owner=!room||room.host;
   const history=owner?ranks.snapshot():v?.ranking;
@@ -2128,11 +2157,11 @@ function showRanks(){
   }
   const current=v?v.seats.map((p,i)=>p&&{name:p.name,score:v.scores[i]}).filter(Boolean).sort((a,b)=>b.score-a.score):[];
   dialog('rank','积分榜',(v?'<h3>本桌总分</h3>'+list(current,false):'')+
-    (v?.bots?'<p>单人试玩不计入历史。</p>':'<h3>'+(room?'房主':'本机')+'历史 · 前 50 名</h3>'+
+    (v?.bots?'<p>单人试玩不计入历史。</p>':cloudPanel(list)+'<h3>'+(room?'房主':'本机')+'历史 · 前 50 名</h3>'+
     (history?list(history.rows,true):'<p>暂无房主数据</p>')+
     '<p class="muted">仅统计好友牌桌。同名合并，胜率按胡牌局数计算。房主会向同桌分享历史榜。</p>'+
     (history?.temporary?'<p class="warn">本地存储不可用，当前记录仅在本页有效。</p>':'')+
-    (owner&&history?.rows.length?btn('resetRank','清空历史战绩','flat warn'):'')));
+    (owner&&history?.rows.length?btn('resetRank','清空本机战绩','flat warn'):'')));
 }
 function render(){
   if(popup==='rank'||popup==='resetRank'){
@@ -2277,9 +2306,18 @@ async function clickButton(b){
     case 'river':river(v,Number(d.i));break;
     case 'records':records(v);break;
     case 'hands':allHands(v);break;
-    case 'rank':showRanks();break;
+    case 'rank':showRanks();if(cloudAllowed()&&ranks.status().connected)ranks.sync();break;
+    case 'cloudOpen':cloudLogin();break;
+    case 'cloudConnect':{
+      if(room||popup!=='cloud'||!cloudAllowed())break;
+      const input=$('#cloudKey'),secret=input.value.trim();input.value='';
+      if(!/^[A-Za-z0-9_-]{20,255}$/.test(secret)){toast('请检查访问令牌格式');break}
+      showRanks();ranks.connect(secret,cloudUpdate);break;
+    }
+    case 'cloudSync':if(cloudAllowed())ranks.sync();break;
+    case 'cloudOff':if(cloudAllowed())ranks.disconnect();break;
     case 'resetRank':
-      if(!room||room.host)dialog('resetRank','清空历史战绩？','<p>本机保存的所有昵称和积分将被清空，无法撤销。本桌总分不变。</p>'+btn('close','取消')+btn('confirmRank','确认清空','secondary'));
+      if(!room||room.host)dialog('resetRank','清空本机战绩？','<p>将清空本机历史和待传记录，无法撤销。已上传的云榜、本桌总分不变。</p>'+btn('close','取消')+btn('confirmRank','确认清空','secondary'));
       break;
     case 'confirmRank':
       if(popup==='resetRank'&&(!room||room.host)){
@@ -2315,7 +2353,7 @@ function foreground(){
   if(audioBus)unlockSound();
   syncMusic();clockPulse();
 }
-window.addEventListener('online',foreground);
+window.addEventListener('online',()=>{foreground();if(cloudAllowed()&&ranks.status().pending)ranks.sync()});
 window.addEventListener('focus',foreground);
 document.addEventListener('visibilitychange',()=>document.hidden?background():foreground());
 document.addEventListener('freeze',background);
@@ -2326,6 +2364,7 @@ window.addEventListener('pageshow',ev=>{
   else syncMusic();
 });
 window.addEventListener('pagehide',ev=>{
+  if(cloudAllowed()&&ranks.status().connected)ranks.disconnect();
   background();
   if(!ev.persisted&&room&&!room.bots){room.stop();releaseSeat(active,false)}
 });
