@@ -413,3 +413,12 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
  .wing .rowBack{gap:4px}
  .wing .river.lateral{--w:min(4.6vw,2.2vh)}
 }
+
+#statPeriod{color:#ffe3a8;background:#073e35;border:1px solid #dfc58c70;border-radius:9px;padding:8px;font:inherit;max-width:55%}
+.statCard{border:1px solid #c3dbba38;background:#042c2775;border-radius:15px;margin:12px 0;padding:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.statCard b,.statCard time{color:#ffe0a0}
+.statCard small,.statGrid{color:#bdd9cc;font-size:13px}
+.statGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 2px;text-align:center;border-block:1px solid #ffffff21;margin:10px 0;padding:12px 0}
+.statGrid b{display:block;color:#fff7e5;font-size:17px}
+.statLine{display:grid;grid-template-columns:1fr 1.8fr auto;gap:6px;align-items:center;border-top:1px solid #ffffff17;margin-top:8px;padding-top:8px}
+[data-do=statistics]{margin:10px 0}

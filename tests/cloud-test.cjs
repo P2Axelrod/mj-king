@@ -18,7 +18,9 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      assert.equal(req.headers().referer,undefined);
      if(offline)return respond(503,{});
      if(url.pathname==='/repos/'+repo)return respond(200,{private:privateRepo,full_name:repo});
-     assert.equal(url.pathname,'/repos/'+repo+'/contents/test/scores-v1.json');
+     if(url.pathname.endsWith('/scores-v1.json')){assert.equal(req.method(),'GET');const legacy=[['L'.repeat(22),[['东',-6,0],['南',6,1],['西',0,0],['北',0,0]]]];
+       return respond(200,{type:'file',encoding:'base64',sha:'old',content:Buffer.from(JSON.stringify(legacy)).toString('base64')})}
+     assert.equal(url.pathname,'/repos/'+repo+'/contents/test/scores-v2.json');
      if(req.method()==='GET')return sha?respond(200,{type:'file',encoding:'base64',sha:String(sha),content:Buffer.from(JSON.stringify(records)).toString('base64')}):respond(404,{});
      const body=req.postDataJSON();
      assert.equal(body.sha,sha?String(sha):undefined);
@@ -51,8 +53,22 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  offline=true;await score('D');await wait('r.status().warning&&r.status().pending===1');
  offline=false;await p.evaluate(()=>dispatchEvent(new Event('online')));await wait('r.status().pending===0');assert.equal(records.length,4);
  await p.evaluate(()=>localStorage.clear());await p.reload();await click('rank');await login();
- assert.equal(await p.evaluate(()=>r.status().rows[0].score),12);
+ assert.equal(await p.evaluate(()=>r.status().rows[0].score),6);
  assert.equal(await p.evaluate(()=>r.snapshot().rows.length),0);
+ await p.locator('[data-do=statistics][data-source=cloud]').click({timeout:3000});
+ assert.equal(await p.locator('.statCard').count(),4);
+ assert((await p.locator('.statCard').first().innerText()).includes('自摸'));
+ const day=await p.locator('#statPeriod option').last().textContent();
+ await p.locator('#statPeriod').selectOption({label:day});
+ await p.locator('[data-do=statTab][data-i="1"]').click();
+ assert.equal(await p.locator('.statCard').count(),4);
+ await p.locator('#statPeriod').selectOption('');
+ assert.equal(await p.locator('.statCard').count(),5);
+ for(const width of [320,360,390,430]){
+   await p.setViewportSize({width,height:740});
+   assert(await p.locator('.modal').evaluate(el=>el.scrollWidth<=el.clientWidth));
+ }
+ await p.locator('#overlay [data-do=rank]').click();await wait('r.status().connected');
  await score('A');await wait('r.status().pending===0');assert.equal(writes,3);
  await click('cloudOff');await p.evaluate(()=>localStorage.clear());await p.reload();await click('rank');
  await score('A',2);await login();await wait('r.status().warning.includes("不同结果")');assert.equal(writes,3);
