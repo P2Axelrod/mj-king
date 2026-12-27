@@ -1665,7 +1665,8 @@ function palaceHome(invited,edition,quick){
     '<div class="gateRow">'+button('create','开坛设局','openGate')+button('join','赴宴入局','enterGate')+'</div>';
   return '<section class="palaceHome"><div class="palaceFrame">'+
     '<div class="palaceHero"><div class="artLabel"><h1>一局江山</h1><span role="img" aria-label="最高的山-凌岳、最长的河-长川、最深的沟-潜渊、最广的海-沧溟，共争 MJ KING 王冠"></span>是天才，就证明给我看<br>东南西北，边个话事？</div>'+
-    (edition?'<b class="edition">'+edition+'</b>':'')+soundButton().replace('roundBtn','palaceSound')+'</div>'+
+    (edition?'<b class="edition">'+edition+'</b>':'')+soundButton().replace('roundBtn','palaceSound')+
+    btn('playCover','▶ 轻触播放配乐','musicCue','hidden')+'</div>'+
     '<div class="palaceMenu">'+notice+
     '<div class="entry seatName">'+icon('user',19)+'<label for="nickname">'+(quick?'昵称':'选手')+'</label>'+playerPicker()+'</div>'+
     '<div id="homeError" class="error" role="alert" hidden></div>'+resumeButtons()+actions+
@@ -1677,11 +1678,13 @@ function home(skipInvite=false){
     joinCode='';
     if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
   }
-  silence();pauseMusic(true);clearInterval(clockTimer);frameKey=lastRound="";
+  silence();tableMusic.offset=0;clearInterval(clockTimer);frameKey=lastRound="";
 
   const invited=!skipInvite&&validCode(joinCode);
   document.body.classList.remove('playing');
   main.innerHTML=palaceHome(invited,'临时桌',true);
+  if(musicOn&&soundOn&&musicVolume&&!document.hidden)unlockSound(false);
+  else syncMusic();
 }
 function joinDialog(){
   dialog('join','加入牌桌',`<p class="muted">粘贴房主发来的邀请链接或完整口令，保留字母的大小写。</p><div class="entry">${icon('link')}<input type="text" class="codeIn" id="joincode" placeholder="NT- 开头的口令" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="260" aria-label="牌桌口令"></div><p id="joinerr"></p>${btn('dojoin','入座','gold full')}`);
@@ -1985,10 +1988,18 @@ try{
   const mode=localStorage.getItem(soundKey);
   if(mode){soundOn=mode!=='mute';cantonese=mode!=='mandarin';voiceOn=mode==='voice'||mode==='mandarin'}
 }catch{}
-// 茶楼小憩 · original instrumental loop. One decoded buffer per page.
+// Cache each loop separately. Only the current screen can start a source.
+const coverMusic={name:'山河争鼎',meta:'nf-intro',url:'./coronation.mp3',offset:0};
+const tableMusic={name:'茶楼小憩',meta:'nf-track',url:'./teahouse.mp3',offset:0};
 const musicKey=soundKey+'-music';
-let musicOn=true,musicVolume=30,musicBuffer=null,musicSource=null,musicGain=null;
-let musicStart=0,musicOffset=0,musicLoading=false,musicFailed=false;
+let musicOn=true,musicVolume=30,currentMusic=null,musicSleeping=false;
+function musicURL(track){
+  return document.querySelector('meta[name="'+track.meta+'"]')?.content||track.url;
+}
+function musicScene(){
+  if(!room)return main.querySelector('.palaceHome')?coverMusic:null;
+  return room.v?.phase==='game'&&!room.failed?tableMusic:null;
+}
 try{
   const pref=JSON.parse(localStorage.getItem(musicKey));
   if(pref){
@@ -2000,60 +2011,78 @@ function saveMusic(){
   try{localStorage.setItem(musicKey,str({on:musicOn,level:musicVolume}))}catch{}
 }
 function mixMusic(){
-  if(!musicGain)return;
-  const gain=musicGain.gain,now=musicGain.context.currentTime;
-  gain.cancelScheduledValues(now);
-  gain.setTargetAtTime(musicVolume/100*(reading ? .18 : 1),now,reading ? .025 : .22);
+  if(!currentMusic)return;
+  const {gain}=currentMusic,now=gain.context.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(musicVolume/100*(reading ? .18 : 1),now,reading ? .025 : .14);
 }
-function pauseMusic(reset=false){
-  if(musicSource){
-    musicOffset=(musicSource.context.currentTime-musicStart)%musicBuffer.duration;
-    musicSource.stop();musicSource.disconnect();musicGain.disconnect();
-    musicSource=musicGain=null;
+function pauseMusic(fade=false){
+  if(!currentMusic)return;
+  const {track,source,gain,start}=currentMusic;
+  currentMusic=null;
+  const now=source.context.currentTime;
+  track.offset=(now-start)%source.buffer.duration;
+  if(fade&&source.context.state==='running'){
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0,now,.035);
+    source.stop(now+.16);
+  }else{
+    gain.disconnect();
+    source.stop();
   }
-  if(reset)musicOffset=0;
 }
-function musicURL(){
-  return document.querySelector('meta[name="nf-track"]')?.content||'./teahouse.mp3';
+function updateMusicCue(){
+  const cue=main.querySelector('.musicCue');
+  if(!cue)return;
+  cue.hidden=!!room||!musicOn||!soundOn||!musicVolume||!audioBus||
+    (audioBus.state==='running'&&!coverMusic.failed);
+  cue.textContent=coverMusic.failed?'重试配乐':'▶ 轻触播放配乐';
 }
 async function syncMusic(){
-  if(!musicOn||!soundOn||document.hidden||room?.v?.phase!=='game'||room.failed){
-    pauseMusic();return;
+  const scene=musicScene();
+  const enabled=musicOn&&soundOn&&!document.hidden&&!musicSleeping;
+  const track=enabled?scene:null;
+  if(currentMusic&&(currentMusic.track!==track||currentMusic.source.context!==audioBus)){
+    pauseMusic(enabled&&currentMusic.track===coverMusic&&!!room);
   }
-  if(!audioBus||musicLoading||musicFailed)return;
-  if(musicSource&&musicSource.context===audioBus)return;
-  pauseMusic();
-  if(!musicBuffer){
-    musicLoading=true;
+  if(!room)updateMusicCue();
+  if(!track||currentMusic||!audioBus||track.loading||track.failed)return;
+  if(!track.buffer){
+    track.loading=true;
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),18000);
     try{
-      const response=await fetch(musicURL());
+      const response=await fetch(musicURL(track),{signal:abort.signal});
       if(!response.ok)throw Error('music');
-      musicBuffer=await audioBus.decodeAudioData(await response.arrayBuffer());
-    }catch{musicFailed=true}
-    finally{musicLoading=false}
-    if(!musicFailed)syncMusic();
+      track.buffer=await audioBus.decodeAudioData(await response.arrayBuffer());
+    }catch{track.failed=true}
+    finally{clearTimeout(timer);track.loading=false}
+    // Switching tables, hiding the page or muting may have happened during decoding.
+    syncMusic();
     return;
   }
+  if(audioBus.state!=='running')return;
   try{
-    const src=audioBus.createBufferSource(),gain=audioBus.createGain();
-    src.buffer=musicBuffer;src.loop=true;
-    gain.gain.value=0;src.connect(gain);gain.connect(audioBus.destination);
-    musicStart=audioBus.currentTime-musicOffset;
-    src.start(0,musicOffset);
-    musicSource=src;musicGain=gain;mixMusic();
-  }catch{musicFailed=true}
+    const source=audioBus.createBufferSource(),gain=audioBus.createGain();
+    source.buffer=track.buffer;source.loop=true;
+    gain.gain.value=0;source.connect(gain);gain.connect(audioBus.destination);
+    source.onended=()=>{source.disconnect();gain.disconnect()};
+    const start=audioBus.currentTime-track.offset;
+    source.start(0,track.offset);
+    currentMusic={track,source,gain,start};mixMusic();
+  }catch{track.failed=true;updateMusicCue()}
 }
 function musicPanel(){
-  return '<h3>背景音乐 · 茶楼小憩</h3>'+
-    btn('music',musicFailed?'重新加载音乐':musicOn?'关闭背景音乐':'开启背景音乐','soft full','aria-pressed="'+musicOn+'"')+
+  const track=room?tableMusic:coverMusic;
+  return '<h3>背景音乐 · '+track.name+'</h3>'+
+    btn('music',track.failed?'重新加载音乐':musicOn?'关闭背景音乐':'开启背景音乐','soft full','aria-pressed="'+musicOn+'"')+
     '<label style="display:flex;align-items:center;gap:12px;margin:16px 0">音量<input id="musicLevel" aria-label="背景音乐音量" type="range" min="0" max="100" value="'+musicVolume+'" style="min-width:0;flex:1;accent-color:#efcc8a"><output id="levelText">'+musicVolume+'%</output></label>'+
-    '<p class="note">'+(!soundOn?'全部静音中，选择下方声音模式即可恢复。':'报牌时自动降低音乐音量。')+'</p><hr><h3>报牌与音效</h3>';
+    '<p class="note">'+(!soundOn?'全部静音中，选择下方声音模式即可恢复。':'封面《山河争鼎》，牌局《茶楼小憩》。共用开关和音量，报牌时自动降低音量。')+'</p><hr><h3>报牌与音效</h3>';
 }
 document.addEventListener('input',ev=>{
   if(ev.target.id!=='musicLevel')return;
   musicVolume=ev.target.valueAsNumber;
   $('#levelText').textContent=musicVolume+'%';
-  mixMusic();saveMusic();
+  mixMusic();saveMusic();updateMusicCue();
 });
 function callName([,kind,t]){
   if(kind==='d')return Number.isInteger(t)&&t>=0&&t<34?tileName(t):'';
@@ -2159,21 +2188,32 @@ function chooseAudio(mode){
   cantonese=mode!=='mandarin';yueFailed=false;
   try{localStorage.setItem(soundKey,mode)}catch{}
   closeDialog();unlockSound();render();
+  main.querySelector('.palaceSound')?.setAttribute('aria-pressed',String(soundOn));
   if(voiceOn)announceWord('八万');
   else if(soundOn){fx('turn');toast('仅音效')}
   else toast('已静音');
 }
-function unlockSound(){
-  if(!soundOn&&popup!=='sound')return;
+function unlockSound(gesture=true){
+  if(!soundOn&&popup!=='sound'){syncMusic();return}
   try{
     const AudioAPI=window.AudioContext||window.webkitAudioContext;
     if(!AudioAPI)return;
-    if(!audioBus||audioBus.state==='closed')audioBus=new AudioAPI();
+    if(!audioBus||audioBus.state==='closed'){
+      audioBus=new AudioAPI();
+      audioBus.onstatechange=syncMusic;
+    }
     if(audioBus.state!=='running')audioBus.resume().catch(()=>{});
     syncMusic();
-    if(cantonese&&voiceOn)loadYue();
+    if(gesture&&cantonese&&voiceOn)loadYue();
   }catch{}
 }
+// Native select controls may consume the click. Resume while the gesture is active.
+function resumeCover(){
+  if(!room&&musicOn&&soundOn&&audioBus?.state!=='running')unlockSound(false);
+}
+document.addEventListener('pointerup',resumeCover,{passive:true});
+document.addEventListener('touchend',resumeCover,{passive:true});
+document.addEventListener('keydown',resumeCover);
 function fx(kind){
   if(!soundOn||!audioBus||document.hidden)return;
   try{
@@ -2523,7 +2563,7 @@ async function exportInvitation(){
   const code=room.data.room;
   let html;try{html=makeInvitation(code)}catch{toast('无法打包样式，请分享网页和牌桌口令');return}
   if(!html.includes('name="room" content="'+code+'"')){toast('请把原网页和口令一起发给好友');return}
-  for(const [name,src] of [['nf-track',musicURL()],['nf-yue',yueURL()],['nf-palace',artURL('palace')],['nf-honours',artURL('honours')]]){
+  for(const [name,src] of [[tableMusic.meta,musicURL(tableMusic)],[coverMusic.meta,musicURL(coverMusic)],['nf-yue',yueURL()],['nf-palace',artURL('palace')],['nf-honours',artURL('honours')]]){
     if(document.querySelector('meta[name="'+name+'"]'))continue;
     try{
       const response=await fetch(src);
@@ -2570,9 +2610,13 @@ async function clickButton(b){
   switch(d.do){
     case 'close':closeDialog();break;
     case 'sound':voiceSettings();break;
-    case 'music':
-      musicOn=musicFailed||!musicOn;musicFailed=false;
+    case 'playCover':
+      coverMusic.failed=false;syncMusic();break;
+    case 'music':{
+      const track=room?tableMusic:coverMusic;
+      musicOn=track.failed||!musicOn;track.failed=false;
       saveMusic();syncMusic();voiceSettings();break;
+    }
     case 'audioMode':chooseAudio(d.mode);break;
     case 'sampleVoice':
       silence();voiceWarned=false;
@@ -2649,16 +2693,17 @@ document.addEventListener('keydown',ev=>{
   }
 });
 function background(){
-  silence();pauseMusic();room?.suspendTable();
+  musicSleeping=true;silence();pauseMusic();room?.suspendTable();
 }
 function foreground(){
   if(document.hidden)return;
+  musicSleeping=false;
   if(room?.sleepAt){
     selected=-1;
     if(popup==='skipwin')closeDialog();
     room.resumeTable();
   }else if(!room?.recovering)room?.wake();
-  if(audioBus)unlockSound();
+  if(audioBus||(!room&&musicOn&&musicVolume))unlockSound(false);
   syncMusic();clockPulse();
 }
 window.addEventListener('online',foreground);
