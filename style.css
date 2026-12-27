@@ -475,3 +475,18 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
   .seats2 .river.straight{--w:min(8.3vw,3.95vh)}
   .seats2 .opposite{margin-top:8px}
 }
+
+/* 临时桌的座位与机器人难度 */
+#tableSetup .sizes{min-width:0;margin-bottom:13px;gap:6px}
+#tableSetup .sizes span{font-size:16px;padding:9px 0}
+#botRows>b{display:block;color:var(--gold);margin-bottom:8px}
+.botChoice{display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px;align-items:center;margin-bottom:7px}
+.botChoice>span{display:flex;align-items:center;gap:6px;font-size:15px}
+#tableSetup .botChoice .sizes{margin:0}
+#tableSetup .botChoice .sizes span{font-size:15px;padding:8px 0}
+.botHelp,.tableSummary{line-height:1.55;font-size:14px}
+.botHelp{color:#c4dcd3}
+.tableSummary{color:var(--gold);padding:10px 0 0;border-top:1px solid #ebd8993d;margin-top:12px}
+#tableSetup .limits,#tableSetup .entry{margin:10px 0}
+#tableSetup .note{line-height:1.5;font-size:13px;margin:10px 0}
+#limitError:empty{display:none}
