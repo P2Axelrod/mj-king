@@ -494,3 +494,19 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .monthResult{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:baseline;font-size:14px;margin-top:6px;overflow-wrap:anywhere}
 .monthResult span{color:#ffe4ac}
 .monthKing .muted{margin-bottom:0;line-height:1.55}
+.end .reviewButton{display:inline-flex;align-items:center;justify-content:center;gap:9px;width:min(100%,360px);min-height:44px;padding:9px;color:#ffdf9c;border:1px solid #edcb827d;background:#174e41}
+.handReview{container-type:inline-size;margin:0 0 14px}
+.handReview .note{margin:0 0 8px}
+.reviewSeat{border-top:1px solid #fbefd332;padding:12px 0 10px}
+.reviewName,.reviewTiles,.reviewSet,.reviewSets{display:flex;align-items:center}
+.reviewName{gap:6px;font-size:15px;flex-wrap:wrap}
+.reviewName strong{margin-left:auto;font-variant-numeric:tabular-nums}
+.reviewName span{padding:1px 6px;font-size:12px;border-radius:5px;color:#ffd4c4;background:#863a2c}
+.reviewSeat.won .reviewName{color:#ffe099}
+.reviewSeat.won .reviewName span{color:#492f14;background:#f8d78c}
+.reviewTiles{--w:min(5vw,36px);--w:min(calc((100cqw - 20px)/14),36px);flex-wrap:wrap;gap:6px 1px;margin:10px 0 4px}
+.reviewTiles .recent{margin-left:4px;outline-offset:0}
+.reviewSets{gap:7px 10px;flex-wrap:wrap;margin-top:9px}
+.reviewSet{--w:clamp(16px,4.7vw,25px);gap:1px}
+.reviewSet small{color:#d4e5da;font-size:12px;margin-right:4px}
+@media(max-width:380px){.reviewName{font-size:14px}.reviewTiles{--w:clamp(23px,7.8vw,29px);gap:7px 2px}}

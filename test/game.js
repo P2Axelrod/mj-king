@@ -463,6 +463,7 @@ const icons={
  copy:'<rect x="9" y="8" width="12" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>',
  download:'<path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>',
  link:'<path d="m9 15 6-6m-5-2 2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2"/>',
+ eye:'<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>',
  list:'<path d="M9 5h12M9 12h12M9 19h12M3 5h1m-1 7h1m-1 7h1"/>',
  wifi:'<path d="M2 8Q12 0 22 8M5 12q7-6 14 0M8 16q4-4 8 0"/><circle fill="currentColor" cx="12" cy="19" r=".9"/>',
  rotate:'<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>',
@@ -2116,18 +2117,33 @@ function records(v){
 function isWinner(g,i){
   return g.out.wins?g.out.wins.some(x=>x.i===i):g.out.w===i;
 }
-function shownHand(g,i){
+function shownHand(g,i,withMelds=true){
   const winner=isWinner(g,i);
   // 多响共用一张弃牌，亮牌时才把这张牌附到各自手牌旁。
   const cards=winner&&g.out.wins?[...g.h[i],g.out.t]:g.h[i];
-  return cards.map((t,j)=>tile(t,winner&&j===cards.length-1?'recent':'')).join('')+melds(g.m[i]);
+  return cards.map((t,j)=>tile(t,winner&&j===cards.length-1?'recent':'')).join('')+(withMelds?melds(g.m[i]):'');
 }
 function allHands(v){
-  const g=v.game;
-  dialog('hands','四家亮牌',four(i=>{
-    const label=isWinner(g,i)?(g.out.wins?' · 吃胡':' · 自摸'):g.out.from===i?' · 点炮':'';
-    return '<h3>'+wind(v,i)+' · '+who(v,i)+label+'</h3><div class="cardGroup">'+shownHand(g,i)+'</div>';
-  }).join(''),true);
+  if(v?.phase!=='over'||!v.game?.out||!v.game.h.every(Array.isArray))return;
+  const g=v.game,out=g.out,labels={p:'碰',a:'暗杠',k:'明杠',b:'补杠'};
+  const seats=four(i=>i).sort((a,b)=>Number(isWinner(g,b))-Number(isWinner(g,a)));
+  const rows=seats.map(i=>{
+    const won=isWinner(g,i);
+    const label=won?(out.wins?'吃胡':'自摸'):out.from===i?'点炮':'';
+    const original=v.leagueRound?.[1]?.[i+1]?.[0];
+    const name=original||v.seats[i]?.name||'原玩家';
+    const me=i===v.me&&v.seats[i]?.name===name?'（你）':'';
+    const groups=g.m[i].map(x=>'<div class="reviewSet"><small>'+labels[x.k]+'</small>'+
+      many(x.k==='p'?3:4,()=>tile(x.t))+'</div>').join('');
+    return '<section class="reviewSeat'+(won?' won':'')+'"><div class="reviewName"><b>'+
+      wind(v,i)+' · '+e(name)+me+'</b>'+(label?'<span>'+label+'</span>':'')+
+      '<strong>'+pretty(out.delta[i])+' 分</strong></div>'+
+      '<div class="reviewTiles">'+shownHand(g,i,false)+'</div>'+
+      (groups?'<div class="reviewSets">'+groups+'</div>':'')+'</section>';
+  }).join('');
+  const hint=out.w<0?'流局':(out.wins?.length>1?'一炮多响 · 共用同一张胡牌':'金色标记为胡牌');
+  dialog('hands','四家手牌','<div class="handReview"><div class="note">第 '+v.round+' 局 · '+hint+'</div>'+
+    rows+'</div>'+btn('close','返回结算','soft full'),true);
 }
 function proofView(v){
   if(!checkData?.ok)return dialog('audit','本局验牌','<p class="warn">'+e(checkData?.why||'正在校验')+'</p>');
@@ -2161,9 +2177,10 @@ function over(v){
   return `<section class="screen end">${head()}<div class="wrap">
     <div><p class="accent">第 ${v.round} 局 · 结算</p><h2>${title}</h2><p class="muted">${notes}</p></div>
     ${h}
+    ${btn('hands',icon('eye',20)+'查看四家手牌','soft reviewButton')}
     <div class="totals"><div class="scorehead"><span>座位</span><span>杠分</span><span>胡分</span><span>本局</span><span>总分</span></div>
     ${four(i=>'<div class="'+(isWinner(g,i)?'winner':'')+'"><span>'+avatar(i,seatRank(v,i))+'<b class="nick">'+who(v,i)+'</b>'+(v.bots?'':!v.seats[i]?'空位':!v.seats[i].online?(room.host?btn('free','释放','bare','data-i="'+i+'"'):'离线'):v.seats[i].ready?icon('check',16):'')+'</span><span>'+pretty(g.kongDelta[i])+'</span><span>'+pretty(g.out.winDelta[i])+'</span><b class="'+(g.out.delta[i]>0?'accent':'')+'">'+pretty(g.out.delta[i])+'</b><span>'+pretty(v.scores[i])+'</span></div>').join('')}</div>
-    <div class="scorelinks">${btn('rank','积分榜','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('hands','四家亮牌','flat')}${btn('records','牌局记录','flat')}</div>
+    <div class="scorelinks">${btn('rank','积分榜','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('records','牌局记录','flat')}</div>
     ${!v.bots&&v.leagueRound&&ranks.league?leagueProgress():''}
     ${!v.bots&&room.host&&v.seats.some(p=>!p)?invite():''}
     ${readyButton(v)}
@@ -2394,6 +2411,7 @@ function render(){
   if(popup==='network'&&room.net)connectionInfo();
   const sig=v?.stamp?.id+'-'+v?.game?.n;
   if(sig!==selectedAt){selected=-1;selectedAt=sig}
+  if(popup==='hands'&&(phase!=='over'||v?.stamp?.id!==lastCache))closeDialog();
   const playing=phase==='game'&&!room.failed;
   syncMusic();
   document.body.classList.toggle('playing',playing);
