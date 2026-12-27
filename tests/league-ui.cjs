@@ -11,12 +11,28 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  });
  await p.goto('https://p2axelrod.github.io/mj-king/test/');
  await p.waitForSelector('.has-palace #nickname');
+ assert.match(await p.title(),/一局江山/);
+ assert.equal(await p.locator('.palaceHero h1').textContent(),'一局江山');
+ assert.equal(await p.locator('[data-do=rank]').textContent(),'铜雀台');
+ for(const [width,height] of [[320,568],[390,664],[412,715],[390,844]]){
+  await p.setViewportSize({width,height});
+  const hero=await p.locator('.palaceHero').boundingBox();
+  assert.equal(hero.x,0);
+  assert.equal(hero.width,width);
+  const menu=await p.locator('.subGate').boundingBox();
+  assert(menu.y+menu.height<=height);
+ }
+ await p.setViewportSize({width:360,height:760});
  assert.deepEqual(await p.locator('#nickname option:not(:disabled)').allTextContents(),['xxd','pxb','lyt','zsc']);
  assert.equal(await p.locator('input#nickname').count(),0);
  await p.click('[data-do=create]');await p.waitForSelector('#homeError:not([hidden])',{timeout:3000});
  await p.click('[data-do=rank]');
  assert.deepEqual(await p.locator('.leagueBoard table:first-of-type tbody tr').allTextContents(),['xxdMJ King55551','zscMJ Prince51648','pxbMJ Worker40549','lytMJ ATM34445']);
  await p.waitForSelector('.has-honours .season');
+ assert.equal(await p.locator('.season .rankArt').textContent(),'铜雀台');
+ assert.equal(await p.locator('.royalText strong').textContent(),'xxd');
+ assert.equal(await p.locator('.royalText em').textContent(),'55');
+ assert.equal(await p.locator('.silk + .scoreChart').count(),1);
  assert.deepEqual(await p.locator('.bars>div').allTextContents(),['xxd55','zsc51','pxb40','lyt34']);
  assert.equal(await p.locator('.traces').count(),0);
  assert.equal(await p.locator('.monthResult').count(),0);
@@ -32,6 +48,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await p.evaluate(()=>{Date.now=()=>Date.parse('2026-12-31T16:00:00Z');window.dispatchEvent(new Event('focus'))});
  assert.equal(await p.locator('.season').getAttribute('data-month'),'2027-01');
  assert.equal(await p.locator('.foremost').count(),0);
+ assert.equal(await p.locator('.royalText strong').textContent(),'虚位以待');
  await p.click('[data-tab=all]');
  assert.equal(await p.locator('.foremost td:nth-child(3)').textContent(),'55');
  await p.click('[data-tab=past]');

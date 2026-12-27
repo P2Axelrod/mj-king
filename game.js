@@ -1,5 +1,5 @@
 (function startNanfeng(){
-/* 雀王朝 | 广东做牌，四人做牌，1 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
+/* 一局江山 | 广东做牌，四人做牌，1 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
 'use strict';
 const preview=/\/test\/?(?:index\.html)?$/.test(globalThis.location?.pathname||'');
 const seq = (n,fn)=>Array.from({length:n},(_,i)=>fn(i)), four=fn=>seq(4,fn);
@@ -1507,7 +1507,7 @@ async function clearSeat(id){
 // Both illustrations are local assets. Keep the semantic controls usable if a download fails.
 const artPending=new Set();
 function artURL(name){
-  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp';
+  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp?v=jiangshan1';
 }
 function loadArt(name){
   if(artPending.has(name))return;
@@ -1527,12 +1527,12 @@ function palaceHome(invited,edition,quick){
   const actions=invited?'<div class="inviteActions">'+btn('accept','加入好友牌桌','gold full')+btn('other','其他牌桌','flat')+'</div>':
     '<div class="gateRow">'+button('create','开坛设局','openGate')+button('join','赴宴入局','enterGate')+'</div>';
   return '<section class="palaceHome"><div class="palaceFrame">'+
-    '<div class="palaceHero"><div class="artLabel"><h1>雀王朝</h1>是天才，就证明给我看<br>东南西北，边个话事？</div>'+
+    '<div class="palaceHero"><div class="artLabel"><h1>一局江山</h1><span role="img" aria-label="最高的山-凌岳、最长的河-长川、最深的沟-潜渊、最广的海-沧溟，共争 MJ KING 王冠"></span>是天才，就证明给我看<br>东南西北，边个话事？</div>'+
     (edition?'<b class="edition">'+edition+'</b>':'')+soundButton().replace('roundBtn','palaceSound')+'</div>'+
     '<div class="palaceMenu">'+notice+
     '<div class="entry seatName">'+icon('user',19)+'<label for="nickname">'+(quick?'昵称':'选手')+'</label>'+playerPicker()+'</div>'+
     '<div id="homeError" class="error" role="alert" hidden></div>'+resumeButtons()+actions+
-    (quick?'':button('rank','封神榜','openScroll'))+
+    (quick?'':button('rank','铜雀台','openScroll'))+
     '<div class="gateRow subGate">'+button('practice','单人试炼','soloGate')+button('rules','玩法','rulesGate')+'</div>'+
     '<div class="palaceFoot">'+footer()+full()+'</div></div></div></section>';
 }
@@ -1648,7 +1648,7 @@ function connectionInfo(){
   dialog('network','联机状态','<h3>牌桌连接</h3>'+(seats?'<div class="rules">'+seats+'</div>':'')+
     '<p>'+(links.missing.size?'本机浏览器未提供可用的直连地址，受影响的座位先走备用线路，稍后自动重试。':links.instance?'每位好友单独与房主尝试直连。直连失败时自动使用备用线路。':'此浏览器未提供 WebRTC，继续使用原有线路。')+'</p><h3>公共中转 · '+j+' / 2</h3><div class="rules">'+routesHTML+'</div><p class="note">入座和重新建立直连需要网络。发牌后房主失联 3 秒，任一在线玩家都可接管。热点隔离或浏览器限制可能阻止直连。</p><hr>'+btn('reconnect',icon('rotate',18)+'重新连接','gold full'));
 }
-const head=()=>band('<div>'+iconBtn('exit','exit','退出牌桌','roundBtn outline')+'<span class="brand">雀王朝</span></div>','<span class="connLabel">'+connection()+'</span>');
+const head=()=>band('<div>'+iconBtn('exit','exit','退出牌桌','roundBtn outline')+'<span class="brand">一局江山</span></div>','<span class="connLabel">'+connection()+'</span>');
 async function copyURL(){
  if(!room?.host||room.bots)return;
  const url=tableURL(room.data.room);
@@ -1701,7 +1701,7 @@ function lobby(v){
     <p class="note">单人接管模式 · 每台设备都保存完整手牌和牌墙，请只和信任的好友同桌。</p>
     <div class="slots">${v.seats.map((p,i)=>slot(p,i,v.me)).join('')}</div>
     ${room.host?invite():'<p class="muted">入座后点击准备，四家到齐由房主发牌。</p>'}
-    ${btn('rank','封神榜','flat accent')}${readyButton(v)}${networkNote()}</div>${footer()}</section>`;
+    ${btn('rank','铜雀台','flat accent')}${readyButton(v)}${networkNote()}</div>${footer()}</section>`;
 }
 function waiting(v){
   const z=v?.stamp,s=v?.phase==='open';
@@ -2204,7 +2204,7 @@ function over(v){
     ${btn('hands',icon('eye',20)+'查看四家手牌','soft reviewButton')}
     <div class="totals"><div class="scorehead"><span>座位</span><span>杠分</span><span>胡分</span><span>本局</span><span>总分</span></div>
     ${four(i=>'<div class="'+(isWinner(g,i)?'winner':'')+'"><span>'+avatar(i,seatRank(v,i))+'<b class="nick">'+who(v,i)+'</b>'+(v.bots?'':!v.seats[i]?'空位':!v.seats[i].online?(room.host?btn('free','释放','bare','data-i="'+i+'"'):'离线'):v.seats[i].ready?icon('check',16):'')+'</span><span>'+pretty(g.kongDelta[i])+'</span><span>'+pretty(g.out.winDelta[i])+'</span><b class="'+(g.out.delta[i]>0?'accent':'')+'">'+pretty(g.out.delta[i])+'</b><span>'+pretty(v.scores[i])+'</span></div>').join('')}</div>
-    <div class="scorelinks">${btn('rank','封神榜','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('records','牌局记录','flat')}</div>
+    <div class="scorelinks">${btn('rank','铜雀台','flat accent')}${btn('audit',icon('shield',17)+status,'flat '+(checkData?.ok?'ok':'warn'))}${btn('records','牌局记录','flat')}</div>
     ${!v.bots&&v.leagueRound&&ranks.league?leagueProgress():''}
     ${!v.bots&&room.host&&v.seats.some(p=>!p)?invite():''}
     ${readyButton(v)}
@@ -2275,7 +2275,7 @@ async function restoreCloud(){
     armCloud(saved.until);
     await ranks.connect(saved.secret,cloudUpdate);
   }catch{
-    if(generation===cloudGeneration){resetCloudSession();toast('自动连接已失效，请在封神榜重新授权')}
+    if(generation===cloudGeneration){resetCloudSession();toast('自动连接已失效，请在铜雀台重新授权')}
   }finally{if(generation===cloudGeneration)restoring=false}
 }
 function validCloudToken(s){return typeof s==='string'&&/^[A-Za-z0-9_-]{20,255}$/.test(s)}
@@ -2298,10 +2298,10 @@ function showStatistics(){
     if(values.length)opts.push('<optgroup label="'+label+'">'+values.map(x=>'<option '+(x===statPeriod?'selected':'')+'>'+x+'</option>').join('')+'</optgroup>');
   }
   const tabs=['玩家统计','逐局明细'].map((s,i)=>btn('statTab',s,i===statTab?'gold':'soft','data-i="'+i+'"')).join('');
-  let html='<div class="between"><select aria-label="统计时间" id="statPeriod">'+opts.join('')+'</select>'+btn('rank','返回封神榜','flat accent')+'</div>'+
+  let html='<div class="between"><select aria-label="统计时间" id="statPeriod">'+opts.join('')+'</select>'+btn('rank','返回铜雀台','flat accent')+'</div>'+
     '<div class="pair">'+tabs+'</div><p class="muted">共 '+history.length+' 局 · 北京时间 · 按昵称汇总</p>';
   if(!history.length)html+='<p>暂无逐局记录。新版好友局结算后可查看。</p>';
-  if(!cloud)html+='<p class="muted">本机仅统计本设备作为房主保存的逐局记录。旧版累计分仍保留在封神榜。</p>';
+  if(!cloud)html+='<p class="muted">本机仅统计本设备作为房主保存的逐局记录。旧版累计分仍保留在铜雀台。</p>';
   if(!statPeriod&&dates.length<all.history.length)html+='<p class="muted">含 '+(all.history.length-dates.length)+' 局旧记录，仅计入局数、胜率和输赢分。按日期筛选时不包含旧记录。</p>';
   if(!statTab){
     html+=rows.map(p=>{
@@ -2332,7 +2332,7 @@ function cloudPanel(list){
     (c.volatile?'<p class="warn">待传记录可能无法保留，请在关闭前同步。</p>':'')+
     (c.rows?list(c.rows.slice(0,50),true)+statsButton('cloud'):'')+
     (c.connected?'<div class="pair">'+btn('cloudSync','刷新并补传','gold',c.busy?'disabled':'')+btn('cloudOff',cloudUntil?'断开并忘记':'断开','soft')+'</div>':
-     room?'<p>请在首页的封神榜连接 GitHub。房主结算后可回首页补传。</p>':btn('cloudOpen','连接私有仓库','secondary full'))+
+     room?'<p>请在首页的铜雀台连接 GitHub。房主结算后可回首页补传。</p>':btn('cloudOpen','连接私有仓库','secondary full'))+
     '<p class="muted">本机当房主的好友局会保留待传记录。连接后自动补传，按昵称统计，试玩不计入。云榜仅在已授权设备显示。</p>';
 }
 function cloudLogin(){
@@ -2344,7 +2344,7 @@ function cloudLogin(){
     '<p>仅使用自己的短期 GitHub 令牌。仓库所有者请仅授权此仓库 Contents 读写。协作者使用经典令牌的 repo 权限范围更大，可访问其他私有仓库，请谨慎选择。</p>'+
     '<div class="entry"><input id="cloudKey" type="password" aria-label="GitHub 访问令牌" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="本次使用的访问令牌"></div>'+
     '<label style="display:flex;align-items:center;gap:9px;margin:14px 0"><input style="width:20px;height:20px;accent-color:#ffe09a" type="checkbox" id="cloudRemember">刷新后自动连接（12 小时）</label>'+
-    '<p class="muted">仅在个人设备上勾选。令牌加密保存在本标签页，恢复标签页时也可能恢复授权。同源脚本仍可使用授权。可在封神榜断开并忘记。不勾选则刷新后重新输入。</p>'+
+    '<p class="muted">仅在个人设备上勾选。令牌加密保存在本标签页，恢复标签页时也可能恢复授权。同源脚本仍可使用授权。可在铜雀台断开并忘记。不勾选则刷新后重新输入。</p>'+
     '<div class="pair">'+btn('rank','取消','soft')+btn('cloudConnect','连接并同步','gold')+'</div>');
 }
 function cloudUpdate(){
@@ -2356,7 +2356,7 @@ function cloudUpdate(){
   }
   if(cloudUntil&&!ranks.status().connected&&ranks.status().warning)resetCloudSession();
   if(popup==='rank')showRanks();
-  else if(ranks.status().warning)toast('积分榜未同步，请在封神榜检查');
+  else if(ranks.status().warning)toast('积分榜未同步，请在铜雀台检查');
 }
 function leagueProgress(){
   const {count,completed}=ranks.league();
@@ -2364,15 +2364,16 @@ function leagueProgress(){
   const text=count||!winners?'本场已完成 '+count+' / 8 局':'八局结算 · '+winners+' 第一名 +5 分';
   return btn('rank',text+'　查看积分','secondary full');
 }
-// The artwork supplies the lettering, crown and scroll. All numbers are live DOM text.
+// The artwork supplies the calligraphy, crown and landscape. All numbers are live DOM text.
 function rankArt(title,inline=false){
   loadArt('honours');
   return '<div class="rankArt'+(inline?' inReport':'')+'"><span class="artLabel">'+title+'</span></div>';
 }
 function throne(label,names,score,extra=''){
-  const long=names.join('、').length>6;
-  return '<div class="throne '+extra+'"><div class="regalia"></div><div class="royalText'+(long?' several':'')+'"><b>'+e(label)+'</b>'+
-    '<strong>'+e(names.join('、')||'虚位以待')+'</strong><span>'+(names.length?e(score)+' 分':'等待首场结算')+'</span></div></div>';
+  const text=names.join('、'),size=Array.from(text).length;
+  const namesHTML=size>8?names.map(n=>'<bdi>'+e(n)+'</bdi>').join(''):e(text||'虚位以待');
+  return '<div class="throne '+extra+'"><div class="regalia"></div><div class="royalText'+(!names.length?' vacant':'')+(size>3?' several':'')+'"><b>'+e(label)+'</b>'+
+    '<strong>'+namesHTML+'</strong><span>'+(names.length?'<em>'+e(score)+'</em> 分':'等待首场结算')+'</span></div></div>';
 }
 // Never manufacture a history from a starting balance. Show a snapshot until there are two observations.
 function scoreChart(title,rows,unit){
@@ -2418,7 +2419,7 @@ function seasonBoard(board){
   const month=boardTab==='month';
   const tabs=[['month','本月'],['all','总榜'],['past','历代雀王']].map(([id,label])=>
     btn('rankTab',label,'','data-tab="'+id+'" aria-pressed="'+(boardTab===id)+'"')).join('');
-  let html='<section class="season" data-month="'+m.key+'">'+rankArt('封神榜')+'<nav class="rankTabs">'+tabs+'</nav>';
+  let html='<section class="season" data-month="'+m.key+'">'+rankArt('铜雀台')+'<nav class="rankTabs">'+tabs+'</nav>';
   if(boardTab==='past'){
     const past=champions.filter(x=>x.leaders.length);
     html+=past.length?throne('最近一期 · '+past[0].key,past[0].leaders,past[0].rows[0].points)+
@@ -2429,20 +2430,20 @@ function seasonBoard(board){
     const sets=month?completed.filter((_,i)=>board.periods[i]===m.key):completed;
     const rank=i=>month?rows.findIndex(p=>p.points===rows[i].points)+1:totalTier(rows,i);
     const leaders=month?m.leaders:rows.filter((_,i)=>rank(i)===1).map(x=>x.name);
-    const label=month?'当月':'总榜';
+    const label=month?'本月':'总榜';
     const path=rows.map(p=>{
       let sum=p.points;
       const values=[sum];
       for(let i=sets.length-1;i>=0;i--){sum-=sets[i].find(x=>x.name===p.name).award;values.push(sum)}
       return {name:p.name,path:values.reverse()};
     });
-    html+=throne(label+(leaders.length>1?'并列领先':'领跑'),leaders,rows[0].points)+
-      scoreChart((month?'本月':'累计')+'积分',path,(month?m.key+' · ':'')+(sets.length?'已结算 '+sets.length+' 场':month&&!m.opening?'尚未结算':'线下起分'))+
+    html+=throne(label+(leaders.length>1?'并列领先':leaders.length?'领跑':'积分'),leaders,rows[0].points)+
       '<div class="silk"><table class="courtTable"><thead><tr><th>名次</th><th>选手</th><th>积分</th><th>胜场</th><th>胜局</th></tr></thead><tbody>'+
       rows.map((p,i)=>{
         const first=leaders.includes(p.name);
         return '<tr'+(first?' class="foremost"':'')+'><td>'+(first?crown:'')+(leaders.length?rank(i):'—')+'</td><td>'+e(p.name)+'</td><td>'+p.points+'</td><td>'+p.matches+'</td><td>'+p.wins+'</td></tr>';
-      }).join('')+'</tbody></table></div>';
+      }).join('')+'</tbody></table></div>'+
+      scoreChart((month?'本月':'累计')+'积分',path,(month?m.key+' · ':'')+(sets.length?'已结算 '+sets.length+' 场':month&&!m.opening?'尚未结算':'线下起分'));
   }
   return html+'<div class="decree"><span class="artLabel">是天才，就证明给我看</span></div>'+
     '<p class="rankNote">'+(month?'每 8 局结算一次积分，按第 8 局归属月份，胜局按单局日期统计。':boardTab==='past'?'每月月底按北京时间评选，同分并列。':'总榜依次比较积分、胜场和胜局。')+'</p></section>';
@@ -2483,8 +2484,8 @@ function showRanks(tab){
   }
   const current=v?v.seats.map((p,i)=>p&&{name:p.name,score:v.scores[i]}).filter(Boolean).sort((a,b)=>b.score-a.score):[];
   const board=v?.bots?null:ranks.league();
-  const lead=board?seasonBoard(board):rankArt('封神榜');
-  artDialog('封神榜',lead+'<div class="rankExtras">'+
+  const lead=board?seasonBoard(board):rankArt('铜雀台');
+  artDialog('铜雀台',lead+'<div class="rankExtras">'+
     (board?'<details class="ledgerDetails"><summary>八局明细与称号 · '+board.count+' / 8 局</summary>'+eightBoard(board)+'</details>':'')+(v?'<h3>本桌总分</h3>'+list(current,false):'')+
     (v?.bots?'<p>单人试玩不计入历史。</p>':cloudPanel(list)+'<h3>'+(room?'房主':'本机')+'净分历史 · 前 50 名</h3>'+
     (history?list(history.rows,true):'<p>暂无房主数据</p>')+
@@ -2557,7 +2558,7 @@ async function exportInvitation(){
     }catch{/* Invitations remain usable if the optional music is unavailable. */}
   }
   const u=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-  const a=document.createElement('a');a.download='雀王朝-入座-'+code.slice(-5)+'.html';a.href=u;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),65000);
+  const a=document.createElement('a');a.download='一局江山-入座-'+code.slice(-5)+'.html';a.href=u;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),65000);
   toast('请把下载的邀请文件发给三位好友');
 }
 async function copyCode(){
