@@ -1,5 +1,5 @@
 (function startNanfeng(){
-/* 雀王朝 | 广东做牌，2–4 人牌桌，1 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
+/* 一局江山 | 广东做牌，2–4 人牌桌，1 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
 'use strict';
 const ranks=createRanks();
 const seq = (n,fn)=>Array.from({length:n},(_,i)=>fn(i));
@@ -1644,7 +1644,7 @@ async function clearSeat(id){
 // Both illustrations are local assets. Keep the semantic controls usable if a download fails.
 const artPending=new Set();
 function artURL(name){
-  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp';
+  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp?v=jiangshan1';
 }
 function loadArt(name){
   if(artPending.has(name))return;
@@ -1664,12 +1664,11 @@ function palaceHome(invited,edition,quick){
   const actions=invited?'<div class="inviteActions">'+btn('accept','加入好友牌桌','gold full')+btn('other','其他牌桌','flat')+'</div>':
     '<div class="gateRow">'+button('create','开坛设局','openGate')+button('join','赴宴入局','enterGate')+'</div>';
   return '<section class="palaceHome"><div class="palaceFrame">'+
-    '<div class="palaceHero"><div class="artLabel"><h1>雀王朝</h1>是天才，就证明给我看<br>东南西北，边个话事？</div>'+
+    '<div class="palaceHero"><div class="artLabel"><h1>一局江山</h1><span role="img" aria-label="最高的山-凌岳、最长的河-长川、最深的沟-潜渊、最广的海-沧溟，共争 MJ KING 王冠"></span>是天才，就证明给我看<br>东南西北，边个话事？</div>'+
     (edition?'<b class="edition">'+edition+'</b>':'')+soundButton().replace('roundBtn','palaceSound')+'</div>'+
     '<div class="palaceMenu">'+notice+
     '<div class="entry seatName">'+icon('user',19)+'<label for="nickname">'+(quick?'昵称':'选手')+'</label>'+playerPicker()+'</div>'+
     '<div id="homeError" class="error" role="alert" hidden></div>'+resumeButtons()+actions+
-    (quick?'':button('rank','封神榜','openScroll'))+
     '<div class="gateRow subGate">'+button('practice','单人试炼','soloGate')+button('rules','玩法','rulesGate')+'</div>'+
     '<div class="palaceFoot">'+footer()+full()+'</div></div></div></section>';
 }
@@ -1827,7 +1826,7 @@ function connectionInfo(){
   dialog('network','联机状态','<h3>牌桌连接</h3>'+(seats?'<div class="rules">'+seats+'</div>':'')+
     '<p>'+(links.missing.size?'本机浏览器未提供可用的直连地址，受影响的座位先走备用线路，稍后自动重试。':links.instance?'每位好友单独与房主尝试直连。直连失败时自动使用备用线路。':'此浏览器未提供 WebRTC，继续使用原有线路。')+'</p><h3>公共中转 · '+j+' / 2</h3><div class="rules">'+routesHTML+'</div><p class="note">入座和重新建立直连需要网络。发牌后房主失联 3 秒，任一在线玩家都可接管。热点隔离或浏览器限制可能阻止直连。</p><hr>'+btn('reconnect',icon('rotate',18)+'重新连接','gold full'));
 }
-const head=()=>band('<div>'+iconBtn('exit','exit','退出牌桌','roundBtn outline')+'<span class="brand">雀王朝</span></div>','<span class="connLabel">'+connection()+'</span>');
+const head=()=>band('<div>'+iconBtn('exit','exit','退出牌桌','roundBtn outline')+'<span class="brand">一局江山</span></div>','<span class="connLabel">'+connection()+'</span>');
 async function copyURL(){
  if(!room?.host||room.bots)return;
  const url=tableURL(room.data.room);
@@ -2407,15 +2406,16 @@ function botsNote(v){
   const labels=v.seats.filter(p=>p?.bot).map(p=>e(p.name)+'（'+botLabels[p.bot]+'）');
   return labels.length?'<p class="note">机器人 · '+labels.join('、')+'</p>':'';
 }
-// The artwork supplies the lettering, crown and scroll. All numbers are live DOM text.
+// The artwork supplies the calligraphy, crown and landscape. All numbers are live DOM text.
 function rankArt(title,inline=false){
   loadArt('honours');
   return '<div class="rankArt'+(inline?' inReport':'')+'"><span class="artLabel">'+title+'</span></div>';
 }
 function throne(label,names,score,extra=''){
-  const long=names.join('、').length>6;
-  return '<div class="throne '+extra+'"><div class="regalia"></div><div class="royalText'+(long?' several':'')+'"><b>'+e(label)+'</b>'+
-    '<strong>'+e(names.join('、')||'虚位以待')+'</strong><span>'+(names.length?e(score)+' 分':'等待首场结算')+'</span></div></div>';
+  const text=names.join('、'),size=Array.from(text).length;
+  const namesHTML=size>8?names.map(n=>'<bdi>'+e(n)+'</bdi>').join(''):e(text||'虚位以待');
+  return '<div class="throne '+extra+'"><div class="regalia"></div><div class="royalText'+(!names.length?' vacant':'')+(size>3?' several':'')+'"><b>'+e(label)+'</b>'+
+    '<strong>'+namesHTML+'</strong><span>'+(names.length?'<em>'+e(score)+'</em> 分':'等待首场结算')+'</span></div></div>';
 }
 // Never manufacture a history from a starting balance. Show a snapshot until there are two observations.
 function scoreChart(title,rows,unit){
@@ -2464,13 +2464,13 @@ function scoreboard(v,inline=true){
     ['点炮',p=>p.fire],['点杠',p=>p.gave],['杠牌',p=>p.open+p.added+p.hidden],['明杠',p=>p.open],
     ['暗杠',p=>p.hidden],['补杠',p=>p.added],['碰牌',p=>p.pong],['杠净分',p=>pretty(p.kongNet)],
     ['胜局',p=>p.positive],['参局',p=>p.games],['单局最高',p=>pretty(p.best)],['最高番',p=>p.highest??'—']];
-  return '<section class="report royalReport">'+rankArt('本场战报',inline)+hero+trend+'<div class="between"><b>'+(final?'全场战报':'本场战报')+'</b><small>'+m.played+' / '+m.limit+' 局 · 流局 '+m.draws+'</small></div>'+
+  return '<section class="report royalReport">'+rankArt('铜雀台',inline)+hero+trend+'<div class="between"><b>'+(final?'全场战报':'本场战报')+'</b><small>'+m.played+' / '+m.limit+' 局 · 流局 '+m.draws+'</small></div>'+
     botsNote(v)+'<div class="silk"><div class="reportScroll"><table><thead><tr><th>名次</th>'+rows.map(p=>'<th><small>第 '+p.rank+' 名</small>'+e(p.name)+'</th>').join('')+'</tr></thead><tbody>'+
     cols.map(([title,value])=>'<tr><th>'+title+'</th>'+rows.map(p=>'<td>'+value(p)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></div><div class="decree"></div>'+
     '<p class="note">点炮按出牌次数计，一炮多响记一次。点杠只计打出的牌被直接明杠。补杠保留原碰牌记录。净分为正记一胜局。</p></section>';
 }
 function showRanks(){
-  if(room?.v?.phase==='over')artDialog('本场战报',scoreboard(room.v,false));
+  if(room?.v?.phase==='over')artDialog('铜雀台 · 本场战报',scoreboard(room.v,false));
 }
 function render(){
   if(popup==='rank'){
@@ -2536,7 +2536,7 @@ async function exportInvitation(){
     }catch{/* Invitations remain usable if the optional music is unavailable. */}
   }
   const u=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-  const a=document.createElement('a');a.download='雀王朝-入座-'+code.slice(-5)+'.html';a.href=u;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),65000);
+  const a=document.createElement('a');a.download='一局江山-入座-'+code.slice(-5)+'.html';a.href=u;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),65000);
   toast('请把下载的邀请文件发给同桌好友');
 }
 async function copyCode(){
