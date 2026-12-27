@@ -2,7 +2,7 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--disable-gpu']});
- const base='https://localhost/mj-king/test/',pages=[],ctx=[],errors=[];
+ const base='https://localhost/mj-king/temp/',pages=[],ctx=[],errors=[];
  const wait=(i,expr)=>pages[i].waitForFunction('window.T && ('+expr+')',null,{timeout:10000});
  const read=(i,expr)=>pages[i].evaluate(expr);
  const click=(i,name)=>pages[i].locator('[data-do="'+name+'"]').first().click({timeout:3500});
@@ -11,7 +11,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    p.on('pageerror',e=>{errors.push(e.message);console.error(i,e.message)});
    await p.goto(url);
    await wait(i,'T.r||document.querySelector("#nickname")');
-   if(await p.locator('select#nickname').count())await p.selectOption('#nickname',['xxd','pxb','lyt','zsc'][i]);
+   if(await p.locator('input#nickname').count())await p.fill('#nickname',['阿龙','阿虎','阿凤','阿云'][i]);
    return p;
  }
  try{
@@ -21,7 +21,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
        const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
        if(file==='game.js')return route.fulfill({contentType:'application/javascript',
         body:fs.readFileSync(file,'utf8').replace(/const routes=.*;/,'const routes=[];')
-        .replace('bootArt();','window.T={get r(){return room},get a(){return active},listSeats,transaction,tableURL};bootArt();')});
+        .replace('bootArt();','window.T={get r(){return room},get a(){return active},listSeats,transaction,tableURL,doMove,botMove};bootArt();')});
        if(['style.css','index.html','ranks.js'].includes(file))return route.fulfill({path:file});
        return route.abort();
      });
@@ -36,14 +36,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
        };
      });
    }
-   await open(0);await click(0,'create');await wait(0,'T.a?.saved');
+   await open(0);await click(0,'create');await pages[0].fill('#limit','1');await click(0,'openTable');await wait(0,'T.a?.saved');
    const link=await read(0,'T.tableURL(T.r.data.room)');
    assert(link.startsWith(base+'#room='));
    for(let i=1;i<4;i++){
      await open(i,link);
      if(i===1){
-       await pages[i].selectOption('#nickname','xxd');await click(i,'accept');
-       await wait(i,'T.r?.freeNames?.length===3');await click(i,'pickName');
+       await pages[i].fill('#nickname','阿龙');await click(i,'accept');
+       await wait(i,'T.r?.rename');await pages[i].fill('#retryName','新昵称');await click(i,'pickName');
      }else await click(i,'accept');await wait(i,'T.a?.saved');
      await click(i,'ready');
    }
@@ -92,6 +92,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    await read(actor,'T.r.action("move",T.r.v.game.actions[0])');
    for(let i=0;i<4;i++)await wait(i,'T.r.v.game.n==='+ (step+1));
    console.log('First move after recovery applied once on all seats');
+   await read(3,'(()=>{const s=T.r.s;while(s.phase==="game"){if(!T.doMove(s,s.game.turn,T.botMove(s.game)))throw Error()}T.r.broadcast()})()');
+   for(let i=0;i<4;i++){
+     await wait(i,'T.r.v.phase==="over"&&document.querySelector(".kingBanner")');
+     assert.equal(await read(i,'T.r.v.match.limit'),1);
+     assert.deepEqual(await read(i,'T.r.v.match'),await read(3,'T.r.v.match'));
+     assert.equal(await pages[i].locator('[data-do=ready],[data-do=start]').count(),0);
+   }
+   console.log('All four report the same final after host change');
    assert.deepEqual(errors,[]);
    console.log('History restore retained seat');
  }catch(e){

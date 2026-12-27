@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const source=require('node:fs').readFileSync('game.js','utf8').split('const $=s=>document.querySelector')[0];
 const {FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor}=new Function(
- 'return '+source+'return {FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor};})();')();
+ require('node:fs').readFileSync('ranks.js','utf8')+';return '+source+'return {FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor};})();')();
 function parse(s){
  return s.split(' ').flatMap(group=>[...group.slice(0,-1)].map(n=>'mpsz'.indexOf(group.at(-1))*9+Number(n)-1));
 }

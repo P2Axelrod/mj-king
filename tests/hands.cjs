@@ -11,7 +11,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
     window.finish=(n,me)=>{
       const v=room.v=clone(base),g=v.game;
       v.phase='over';v.me=me;v.bots=false;v.stamp.seal=null;
-      v.seats.forEach((p,i)=>p.name=players8[i]);
+      v.seats.forEach((p,i)=>p.name=['甲','乙','丙','丁'][i]);
       g.h=four(i=>seq(i===3?7:13,t=>t));g.m=[[],[],[],[{k:'p',t:16},{k:'a',t:21}]];
       g.stage='over';g.out={w:n<0?-1:0,delta:[6,-2,-2,-2],winDelta:[6,-2,-2,-2],traits:['平胡'],value:2};
       if(n===0)g.h[0].push(8);
@@ -25,8 +25,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       .replace('bootArt();','window.install=('+install.toString()+');bootArt();')});
     return ['index.html','style.css','ranks.js'].includes(file)?route.fulfill({path:file}):route.abort();
   });
-  await p.goto('https://localhost/mj-king/test/');await p.click('[data-do=practice]');
-  await p.waitForSelector('.board');await p.evaluate(()=>install());
+  await p.goto('https://localhost/mj-king/temp/');await p.click('[data-do=practice]');
+  await p.click('[data-do=openTable]');await p.waitForSelector('.board');await p.evaluate(()=>install());
   for(const [n,me,width] of [[0,0,320],[1,2,360],[2,3,390],[3,1,430],[-1,1,768]]){
     await p.setViewportSize({width,height:844});
     await p.evaluate(([n,me])=>finish(n,me),[n,me]);

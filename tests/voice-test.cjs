@@ -9,7 +9,7 @@ const {chromium}=require('playwright');
   const errors=[];
   p.on('pageerror',err=>errors.push(err.message));
   await p.addInitScript(()=>{
-    localStorage.setItem('nf-audio-test','mandarin');
+    localStorage.setItem('nf-audio-temporary','mandarin');
     window.words=[];
     Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{constructor(text){this.text=text}}});
     Object.defineProperty(window,'speechSynthesis',{value:{
@@ -26,7 +26,7 @@ const {chromium}=require('playwright');
     }
     return ['index.html','style.css','ranks.js'].includes(f)?route.fulfill({path:f}):route.abort();
   });
-  await p.goto('https://localhost/mj-king/test/');
+  await p.goto('https://localhost/mj-king/temp/');
   await p.waitForSelector('#nickname');
   const tiles=await p.evaluate(()=>Array.from({length:34},(_,i)=>test.callName([0,'d',i])));
   assert.deepEqual(tiles,[...Array.from('万筒条').flatMap(s=>Array.from('一二三四五六七八九',n=>n+s)),'东风','南风','西风','北风','红中','发财','白板']);

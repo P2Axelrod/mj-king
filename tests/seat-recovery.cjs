@@ -2,7 +2,7 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined,args:['--disable-gpu']});
- const base='https://localhost/mj-king/test/',pages=[],ctx=[],errors=[];
+ const base='https://localhost/mj-king/temp/',pages=[],ctx=[],errors=[];
  const wait=(i,expr)=>pages[i].waitForFunction('window.T && ('+expr+')',null,{timeout:10000});
  const read=(i,expr)=>pages[i].evaluate(expr);
  const click=(i,name)=>pages[i].locator('[data-do="'+name+'"]').first().click({timeout:3500});
@@ -11,7 +11,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    p.on('pageerror',e=>{errors.push(e.message);console.error(i,e.message)});
    await p.goto(url);
    await wait(i,'T.r||document.querySelector("#nickname")');
-   if(await p.locator('select#nickname').count())await p.selectOption('#nickname',['xxd','pxb','lyt','zsc'][i]);
+   if(await p.locator('input#nickname').count())await p.fill('#nickname',['阿龙','阿虎','阿凤','阿云'][i]);
    return p;
  }
  try{
@@ -36,7 +36,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
        };
      });
    }
-   await open(0);await click(0,'create');await wait(0,'T.a?.saved');
+   await open(0);await click(0,'create');await click(0,'openTable');await wait(0,'T.a?.saved');
    const link=await read(0,'T.tableURL(T.r.data.room)');
    assert(link.startsWith(base+'#room='));
    for(let i=1;i<4;i++){
@@ -80,19 +80,19 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      assert.equal(await read(i,"T.transaction('readonly',s=>s.count())"),0);
    }
    console.log('Disband cleared records');
-   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].fill('#nickname',['阿龙','阿虎','阿凤','阿云'][h]);await click(h,'create');await click(h,'openTable');await wait(h,'T.a?.saved');
    await click(h,'exit');await click(h,'temporary');
    await wait(h,'!T.a');
    await read(h,`T.transaction('readwrite',s=>{const q=s.openCursor();q.onsuccess=()=>q.result.update({...q.result.value,until:1})})`);
    await pages[h].reload();await wait(h,'document.querySelector("#nickname")');
    assert.equal(await read(h,"T.transaction('readonly',s=>s.count())"),0);
    console.log('Expiration OK');
-   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].fill('#nickname',['阿龙','阿虎','阿凤','阿云'][h]);await click(h,'create');await click(h,'openTable');await wait(h,'T.a?.saved');
    await click(h,'exit');await click(h,'temporary');await wait(h,'!T.a');
    await click(h,'removeSeat');await click(h,'erase');
    await wait(h,'!document.querySelector("[data-do=resume]")');
    assert.equal(await read(h,"T.transaction('readonly',s=>s.count())"),0);
-   await pages[h].selectOption('#nickname',['xxd','pxb','lyt','zsc'][h]);await click(h,'create');await wait(h,'T.a?.saved');
+   await pages[h].fill('#nickname',['阿龙','阿虎','阿凤','阿云'][h]);await click(h,'create');await click(h,'openTable');await wait(h,'T.a?.saved');
    const invite=await read(h,'T.tableURL(T.r.data.room)');
    const visitor=(h+1)%4;
    await pages[visitor].close();await open(visitor,invite);await click(visitor,'accept');

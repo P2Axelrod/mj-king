@@ -1,0 +1,22 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const ranks=new Function(fs.readFileSync('ranks.js','utf8')+';return createRanks()')();
+for(const n of [0,-1,1.5,100,NaN])assert.throws(()=>ranks.fresh(n));
+assert.equal(ranks.fresh(99).limit,99);
+assert(!ranks.validName('   '));assert(!ranks.validName('超长昵称超过八个字'));
+assert(ranks.validName('东东🎋'));
+const s={seats:['东','南','西','北'].map(name=>({name})),match:ranks.fresh(3),phase:'over',round:1};
+s.game={m:[[{k:'a'}],[{k:'b',from:3}],[{k:'k',from:3}],[]],kongDelta:[5,1,2,-8],
+ out:{w:0,wins:[{i:0,fan:3},{i:1,fan:2}],from:3,delta:[13,5,2,-20]}};
+ranks.settle(s);ranks.settle(s);
+assert.equal(s.match.played,1);
+const [a,b,c,d]=s.match.rows;
+assert.deepEqual([a.ron,b.ron,a.self,d.fire,d.gave,c.open,a.hidden,b.added,b.pong],[1,1,0,1,1,1,1,1,1]);
+s.round++;s.game={m:[[],[],[],[]],kongDelta:[0,0,0,0],out:{w:1,fan:1,delta:[-2,6,-2,-2]}};
+ranks.settle(s);assert.equal(b.self,1);
+s.round++;s.game={m:[[{k:'k',from:1}],[],[],[]],kongDelta:[0,0,0,0],out:{w:-1,delta:[0,0,0,0]}};
+ranks.settle(s);
+assert.equal(a.open,1);assert.equal(b.gave,1);
+assert(ranks.done(s));assert.equal(s.match.draws,1);
+assert.deepEqual(ranks.ranked(s.match).map(p=>[p.rank,p.score]),[[1,11],[1,11],[3,0],[4,-22]]);
+assert.equal(ranks.fresh().rows.length,0);
+console.log('Limits, nickname, score, multi-win, draws, kong types, ties and deduplication OK');

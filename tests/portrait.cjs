@@ -18,8 +18,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       return start.apply(this,args);
     };
   });
-  await p.goto('https://localhost/mj-king/test/');await p.click('[data-do=practice]',{timeout:5000});
-  await p.waitForSelector('.board');
+  await p.goto('https://localhost/mj-king/temp/');await p.click('[data-do=practice]',{timeout:5000});
+  await p.click('[data-do=openTable]');await p.waitForSelector('.board');
   for(const [width,height] of [[320,568],[360,640],[390,844],[430,932],[412,780]]){
     await p.setViewportSize({width,height});
     for(const pair of [[13,14],[10,7],[4,1]]){

@@ -10,18 +10,19 @@ const {chromium}=require('playwright');
   await p.route('**/*',route=>{
     const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
     if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8')
-      .replace('bootArt();','window.T={get src(){return musicSource},get gain(){return musicGain?.gain.value},announceWord};bootArt();')});
+      .replace('bootArt();','window.T={pauseBots:()=>clearTimeout(room.botTimer),get src(){return musicSource},get gain(){return musicGain?.gain.value},announceWord};bootArt();')});
     return ['style.css','index.html','ranks.js','teahouse.mp3'].includes(file)?route.fulfill({path:file}):route.abort();
   });
   await p.addInitScript(()=>{
-    localStorage.setItem('nf-audio-test','mandarin');
+    localStorage.setItem('nf-audio-temporary','mandarin');
     Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{}});
     Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[],speak:u=>window.utter=u,cancel(){}}});
   });
   const click=id=>p.click('[data-do="'+id+'"]');
-  await p.goto('https://localhost/mj-king/test/');
-  await click('practice');
+  await p.goto('https://localhost/mj-king/temp/');
+  await click('practice');await click('openTable');
   await p.waitForFunction(()=>T.src?.loop&&T.src.context.state==='running'&&T.gain>.24);
+  await p.evaluate(()=>T.pauseBots());
   const duration=await p.evaluate(()=>T.src.buffer.duration);
   assert(Math.abs(duration-64)<.2);
   await p.evaluate(()=>T.announceWord('八万'));
@@ -38,7 +39,7 @@ const {chromium}=require('playwright');
   await p.waitForFunction(()=>!!T.src);
   await click('exit');await click('quit');
   await p.waitForFunction(()=>!T.src);
-  await p.reload();await click('practice');await click('sound');
+  await p.reload();await click('practice');await click('openTable');await click('sound');
   assert.equal(await p.inputValue('#musicLevel'),'15');
   assert.deepEqual(errors,[]);
   console.log('Loop, ducking, volume, toggles, exit and preference passed:',duration);
