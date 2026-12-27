@@ -1,5 +1,5 @@
 (function startNanfeng(){
-/* 南风雀馆 | 广东做牌，2–4 人牌桌，2 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
+/* 南风雀馆 | 广东做牌，2–4 人牌桌，1 番起可吃胡。房主和每位玩家用同一套纯函数复盘。 */
 'use strict';
 const ranks=createRanks();
 const seq = (n,fn)=>Array.from({length:n},(_,i)=>fn(i));
@@ -129,7 +129,7 @@ function legacyHandValue(h,m=[],ctx={}){
  return best;
 }
 // 广东鸡平胡桌规。番和分分开保存，value 始终是单家应付分数。
-const SCORING='gd2';
+const SCORING='gd3';
 const FAN={
  鸡胡:[0,'普通四组一将，有顺有刻'],平胡:[0,'四组顺子，字牌也可作将'],
  碰碰胡:[1,'四组刻子或杠和一对将'],混一色:[1,'一门数牌和字牌'],
@@ -229,7 +229,9 @@ function contextFor(q,i,ron=false){
 }
 function ronValue(hand,sets,t,ctx={}){
  const f=handValue([...hand,t],sets,{...ctx,ron:true,known:true});
- return f&&(f.fan??f.value)>=2?f:null;
+ // 旧牌谱按原门槛重放，避免新增吃胡响应改变当时的操作顺序。
+ const minimum=ctx.legacy||ctx.scoring==='gd1'||ctx.scoring==='gd2'?2:1;
+ return f&&(f.fan??f.value)>=minimum?f:null;
 }
 // 新规则在每种拆法内处理自摸，不能再对总分翻倍。
 function selfWin(q,i){
@@ -410,7 +412,7 @@ async function verify(v,receipt){
   const w=await shuffled(z.id,z.seeds,z.prior);
   if(w.seal!==z.seal||w.dealer!==g.dealer)return {ok:false,why:'重算牌墙与开局摘要不符'};
   const q=newTable(w.deck,w.dealer,v.seats.length);
-  if(g.scoring&&g.scoring!==SCORING&&g.scoring!=='gd1')return {ok:false,why:'未识别的计分版本'};
+  if(g.scoring&&![SCORING,'gd2','gd1'].includes(g.scoring))return {ok:false,why:'未识别的计分版本'};
   q.scoring=g.scoring;
   const check=()=>{const saved=receipt.trail[q.ops.length];return !saved||saved===trace(q.h[me],seatTurn(q,me),q.hi-q.lo,q.m[me])};
   if(!check())return {ok:false,why:'起手牌不符'};
@@ -855,7 +857,7 @@ function waitingForPlayer(s){
   const q=s.game;
   return !s.seats[q.turn].online&&(q.stage==='ask'||options(q,q.turn).some(([k])=>k!=='d'));
 }
-const RULES_ID='nf-temp-v3';
+const RULES_ID='nf-temp-v4';
 const VERSION_NOTE='牌桌版本不同，请让房主用新版网页重新保存邀请文件，各家使用同一版。';
 const validCode=x=>/^NT-[A-Za-z0-9_-]{22}$/.test(x);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1671,7 +1673,7 @@ function readyButton(v){
 function lobby(v){
   const n=v.seats.filter(Boolean).length;
   return `<section class="screen">${head()}<div class="wrap">
-    <div><h2>临时牌桌 <span class="accent">${n} / ${v.seats.length}</span></h2><div class="subhead">${v.match.limit} 局一场 · 2 番起可吃胡</div></div>
+    <div><h2>临时牌桌 <span class="accent">${n} / ${v.seats.length}</span></h2><div class="subhead">${v.match.limit} 局一场 · 1 番起可吃胡</div></div>
     <p class="note">单人接管模式 · 每台设备都保存完整手牌和牌墙，请只和信任的好友同桌。</p>
     <div class="slots" style="grid-template-columns:repeat(${v.seats.length},minmax(0,1fr))">${v.seats.map((p,i)=>slot(p,i,v.me)).join('')}</div>
     ${room.host?invite():'<p class="muted">入座后点击准备，全员到齐由房主发牌。</p>'}
@@ -1690,20 +1692,20 @@ function waiting(v){
 }
 function rules(){
   const levels=[...new Set(Object.values(FAN).map(([fan])=>fan))].sort((a,b)=>a-b);
-  dialog('rules','本桌玩法',`<h3>临时牌桌</h3><p>流局计入局数。按整场净分评选 MJ King，同分并列。换人使用新昵称，离桌者保留本场成绩。没有跨桌积分或云端记录。</p><h3>广东鸡平胡 · 2 番起可吃胡</h3>
+  dialog('rules','本桌玩法',`<h3>临时牌桌</h3><p>流局计入局数。按整场净分评选 MJ King，同分并列。换人使用新昵称，离桌者保留本场成绩。没有跨桌积分或云端记录。</p><h3>广东鸡平胡 · 1 番起可吃胡</h3>
   <p>2、3、4 人均用 136 张牌，按实际人数轮流摸打，万、筒、条和东南西北中发白各 4 张。无花牌、无百搭，不买马。首局随机定庄，庄家 14 张先打，闲家 13 张，按逆时针轮流摸打。</p>
   <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可试听粤语女声、调整背景音乐或静音。出牌报牌名，碰、杠、胡和自摸报动作。</p>
   <h3>出牌与碰杠</h3><p>点一张手牌选中，再点一次或点「出牌」打出。系统自动摸牌，新摸的牌放在最后。点牌河可以放大查看已出的牌。碰了必须先打牌。可明杠、暗杠、补杠，杠后从牌尾补一张。不吃顺子，不抢杠胡。别家出牌时，吃胡优先于碰杠。只有本人看到操作提示，选「过」不记入公开牌谱。</p>
   <h3>杠牌计分</h3><div class="rules"><div>暗杠 · 其他每家付 2 分<b>得 2–6 分</b></div><div>补杠 · 其他每家付 1 分<b>得 1–3 分</b></div><div>明杠 · 仅点杠者付 3 分<b>得 3 分</b></div></div>
   <p>开杠后立即记分，多次杠可累加。若流局，本局杠分全部退回。碰牌不计分。</p>
   <h3>鸡平胡 · 本桌计分</h3>
-  <p>四组一将、七对或十三幺可胡。吃胡须满 2 番，自摸不限。每多 1 番分数翻倍，杠分另算。同一手只选总分最高的合法拆法，主牌型不相加。</p>
+  <p>四组一将、七对或十三幺可胡。吃胡按加番后的总番数计算，满 1 番即可吃胡，0 番不可吃胡。自摸不限。每多 1 番分数翻倍，杠分另算。同一手只选总分最高的合法拆法，主牌型不相加。</p>
   <div class="rules">${levels.map(n=>'<div>'+n+' 番<b>'+(2**n)+' 分</b></div>').join('')}</div>
   <h3>主牌型</h3>
   ${levels.map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番 · '+(2**n)+' 分　'+rows.map(([k])=>k).join('、')+'</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
   <h3>加番与封顶</h3><p>鸡胡、平胡、碰碰胡、混一色和普通七对可加番。自摸、门风刻、中发白每一刻各加 1 番，杠也算刻。庄家为东，不计圈风。普通牌最多 5 番。杠上开花、海底捞月至少 3 番，河底捞鱼至少 2 番，保底不重复加。</p>
   <p>其余主牌型按表中固定分结算。自摸由其他玩家各付一份。例如混一色自摸无其他加番时为 2 番，每家付 4 分。清一色自摸固定 2 番，每家付 4 分。7 番为每家 128 分。</p>
-  ${room?.v?.game&&room.v.game.scoring!==SCORING?'<p class="warn">本局沿用更新前的旧番表，下一局切换新规则。</p>':''}
+  ${room?.v?.game&&room.v.game.scoring!==SCORING?'<p class="warn">本局沿用旧规则，吃胡须满 2 番。下一局起满 1 番即可吃胡。</p>':''}
   <p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
   <h3>好友联机</h3><p>房主复制邀请链接，私发给同桌好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。对局中切到后台会保留座位并停止心跳，超过 3 秒按离线处理。回到前台自动同步，若已换房主则跟随新房主。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
