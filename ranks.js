@@ -106,18 +106,18 @@ function createRanks(){
     const thisMonth=monthKey(now);
     const months=new Map();
     function monthFor(key){
-      if(!months.has(key))months.set(key,{key,sets:0,rows:members.map(name=>({name,points:0}))});
+      if(!months.has(key))months.set(key,{key,sets:0,rows:members.map(name=>({name,points:0,matches:0,wins:0}))});
       return months.get(key);
     }
     // December opening points already belong to totals. Seed only the month here.
     const december=monthFor('2026-12');
     december.opening=true;
-    opening.forEach(([,points],i)=>{december.rows[i].points=points});
+    opening.forEach(([,points,matches,wins],i)=>Object.assign(december.rows[i],{points,matches,wins}));
     const monthly=monthFor(thisMonth);
     const totals=opening.map(([name,points,matches,wins])=>({name,points,matches,wins}));
     const blank=()=>members.map(name=>({name,net:0,wins:0,high:-Infinity}));
     let group=blank(),count=0;
-    const completed=[];
+    const completed=[],periods=[];
     const order=(a,b)=>b.net-a.net||b.wins-a.wins||b.high-a.high;
     const rounds=[...records].filter(([,r])=>eligible(r))
       .sort(([i,a],[j,b])=>a[0]-b[0]||(i<j?-1:i>j?1:0));
@@ -125,18 +125,18 @@ function createRanks(){
       for(const [name,score] of seatsOf(r)){
         const i=members.indexOf(name),p=group[i];
         p.net+=score;p.high=Math.max(p.high,score);
-        if(score>0){p.wins++;totals[i].wins++}
+        if(score>0){p.wins++;totals[i].wins++;monthFor(monthKey(r[0])).rows[i].wins++}
       }
       if(++count<8)continue;
       const month=monthFor(monthKey(r[0]));
-      month.sets++;
+      month.sets++;periods.push(month.key);
       group.sort(order);
       group.forEach((p,i)=>{
         p.rank=i&&order(group[i-1],p)===0?group[i-1].rank:i+1;
         p.award=[5,3,1,0][p.rank-1];
         const seat=members.indexOf(p.name),row=totals[seat];
         month.rows[seat].points+=p.award;
-        row.points+=p.award;if(p.rank===1)row.matches++;
+        row.points+=p.award;if(p.rank===1){row.matches++;month.rows[seat].matches++}
       });
       completed.push(group);group=blank();count=0;
     }
@@ -145,8 +145,8 @@ function createRanks(){
       month.rows.sort((a,b)=>b.points-a.points);
       month.leaders=(month.sets||month.opening)?month.rows.filter(p=>p.points===month.rows[0].points).map(p=>p.name):[];
     }
-    const champions=[...months.values()].filter(m=>m.key<thisMonth).sort((a,b)=>b.key.localeCompare(a.key));
-    return {totals,completed,count,current:group.sort(order),monthly,champions};
+    const champions=[...months.values()].filter(m=>m.key<thisMonth&&(m.sets||m.opening)).sort((a,b)=>b.key.localeCompare(a.key));
+    return {totals,completed,periods,count,current:group.sort(order),monthly,champions};
   }
   function league(now=Date.now()){
     const combined=new Map(cloudLeague||[]);

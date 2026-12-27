@@ -510,3 +510,104 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .reviewSet{--w:clamp(16px,4.7vw,25px);gap:1px}
 .reviewSet small{color:#d4e5da;font-size:12px;margin-right:4px}
 @media(max-width:380px){.reviewName{font-size:14px}.reviewTiles{--w:clamp(23px,7.8vw,29px);gap:7px 2px}}
+
+/* 雀王朝 · the menu artwork is sliced at the original 941 × 1672 coordinates. */
+.palaceHome{min-height:100vh;min-height:100svh;display:grid;place-items:center;position:relative;isolation:isolate;overflow:hidden;background:#001914;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.palaceHome:before{content:"";position:absolute;inset:-44px;z-index:-1;background:linear-gradient(#001813ae,#001813e8),var(--palace,none) center/cover;filter:blur(24px)}
+.palaceFrame{width:min(100vw,max(316px,calc(56svh - 45px)),565px);max-width:100%;background:#031d17;box-shadow:0 0 55px #00100ccc;position:relative}
+.palaceHero{position:relative;aspect-ratio:941/1234;background:var(--palace,none) center top/100% auto no-repeat;display:grid;align-items:center;text-align:center;color:#ffda8f}
+.palaceHero h1{font:700 46px var(--song);letter-spacing:.15em}
+.edition,.palaceSound{position:absolute;top:0;color:#ffdc91}
+.edition{top:2%;left:4%;letter-spacing:.07em;font:700 13px var(--song);border:1px solid #c88d45ad;background:#361e14dc;padding:5px 7px;border-radius:4px}
+.palaceSound{right:1%;width:14%;height:9%;min-height:42px;min-width:42px}
+.has-palace :is(.palaceHero .artLabel,.paintBtn span,.palaceSound svg),.has-honours :is(.rankArt,.decree) .artLabel{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+.has-palace .palaceSound[aria-pressed=false]:after{content:'';position:absolute;left:24%;top:49%;width:52%;height:2px;transform:rotate(-46deg);background:#ff927d;box-shadow:0 0 2px #000}
+.palaceMenu{padding:0 4.1%;color:#f4d392;text-align:center;background:linear-gradient(#031d17,#05241d 60%,#031b16)}
+.palaceMenu .seatName{background:linear-gradient(120deg,#102e26,#09231f);min-height:43px;border:1px solid #c99e5b91;border-radius:6px;margin:2px auto 9px;padding:0 10px;gap:10px}
+.palaceMenu .seatName label{display:block;color:#edcc8c;font:700 16px var(--song)}
+.palaceMenu #nickname{font:16px/1.4 system-ui,sans-serif;border:0;border-left:1px solid #d4ab6859;border-radius:0;padding:2px 10px;background:#09241e;color:#fff1ce;flex:1;min-width:0}
+.seatName:focus-within{outline:1px solid #ffd283}
+.palaceMenu .pair,.palaceMenu .note,.inviteActions,.inviteHint{margin:10px 0}
+.palaceMenu .pair>*{padding:7px;font-size:14px}
+.gateRow{display:flex;justify-content:space-between;align-items:center;width:100%}
+.paintBtn{position:relative;background-color:#103c31;color:#ffe8ae;border-radius:6px;font:700 18px var(--song);min-height:42px}
+.has-palace .paintBtn{background:var(--palace) no-repeat;background-position:var(--artX) var(--artY);background-size:var(--artWidth) var(--artHeight);border-radius:0}
+.paintBtn:focus-visible{outline-offset:-2px}
+.paintBtn:active:not(:disabled){transform:scale(.98)}
+.openGate,.enterGate{width:49.18%;aspect-ratio:425/132}
+.openScroll{display:flex;width:100%;aspect-ratio:864/138;margin-top:1.6%}
+.subGate button{width:50%;aspect-ratio:432/112}
+.palaceFoot{display:flex;justify-content:center;gap:5px;align-items:center}
+.palaceFoot .foot,.palaceFoot .roundBtn{white-space:normal;font-size:12px;color:#cfbc93;min-height:36px;padding:5px}
+.palaceFoot .roundBtn{min-width:34px}
+@media(orientation:landscape) and (min-width:625px){
+ .palaceFrame{width:min(100vw,1050px);display:grid;grid-template-columns:46% 54%;align-items:center}
+ .palaceHero{width:min(100%,76svh);justify-self:center}
+ .palaceMenu{background:none;padding:12px 6%}
+}
+.openGate{--artWidth:221.41176%;--artHeight:1266.66667%;--artX:7.55814%;--artY:80.58442%}
+.enterGate{--artWidth:221.41176%;--artHeight:1266.66667%;--artX:92.44186%;--artY:80.58442%}
+.openScroll{--artWidth:108.91204%;--artHeight:1211.59420%;--artX:50.64935%;--artY:90.15645%}
+.soloGate{--artWidth:217.82407%;--artHeight:1492.85714%;--artX:7.66208%;--artY:97.82051%}
+.rulesGate{--artWidth:217.82407%;--artHeight:1492.85714%;--artX:92.53438%;--artY:97.82051%}
+
+/* 封神榜：题字、冠冕和卷轴来自原画，榜单和走势图来自当桌数据。 */
+#overlay:has(.dynastyRank){padding:0;background:#001512cf}
+.modal.dynastyRank{position:relative;width:min(100%,520px);max-height:100vh;max-height:100dvh;border:none;border-radius:0;background:#031e17;color:#f7eaca;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);scrollbar-width:thin;scrollbar-color:#c7a052 #04251e}
+.dynastyRank .modBody{padding:0}
+.dynastyRank .modHead{position:sticky;top:0;z-index:4;height:0;min-height:0;padding:0;border:none;background:none;backdrop-filter:none}
+.dynastyRank .modHead h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.dynastyRank .modHead button{position:absolute;top:4px;left:5px;width:42px;height:42px;color:#ffe097;background:#041c16;border:1px solid #c4a7704f;border-radius:50%}
+.dynastyRank .modHead button svg{display:none}
+.dynastyRank .modHead button:before{content:'←';font:27px/1 system-ui}
+.season,.royalReport{background:linear-gradient(145deg,#06241e,#031a15 50%,#0c3026);color:#ffebba;font-variant-numeric:tabular-nums}
+.rankArt{position:relative;display:grid;place-items:center;aspect-ratio:941/283;background:var(--honours,none) center top/100% auto no-repeat;font:700 36px var(--song)}
+.rankArt.inReport:after{content:'';position:absolute;inset:0 auto auto 0;width:12%;height:43%;background:radial-gradient(ellipse at 49% 25%,#092319 36%,transparent 72%)}
+.rankTabs{display:flex;margin:0 2% 8px;border-bottom:1px solid #d4a555;background:#041d16}
+.rankTabs button{flex:1;min-height:44px;font:700 clamp(16px,4.7vw,22px) var(--song);color:#f7e2ae;letter-spacing:.08em;position:relative}
+.rankTabs button+button:before{content:'';position:absolute;left:0;height:40%;width:1px;background:#ccaf6e}
+.rankTabs [aria-pressed=true]{color:#ffdc77;background:linear-gradient(transparent,#ecb33620);box-shadow:inset 0 -2px #ffce5b;text-shadow:0 0 14px #ffb31988}
+.throne{position:relative;isolation:isolate;margin:0;display:flex;align-items:center;min-height:110px;overflow:hidden;container-type:inline-size}
+.throne:after{content:'';position:absolute;inset:8% 1.9% 5%;border:1px solid #d3ae68a3;border-radius:6px;z-index:-2;background:linear-gradient(145deg,transparent 27%,#a832222f 65%)}
+.regalia{position:absolute;inset:0 0 auto auto;width:100%;aspect-ratio:941/302;z-index:-1;background:var(--honours,none) 0 56.71342685%/100% auto no-repeat;mask-image:linear-gradient(to right,transparent 40%,#000 61%)}
+.royalText{display:grid;align-content:center;justify-items:start;min-height:32.1cqi;padding:14px 0 12px 7%;width:50%;text-align:left;color:#efc678;line-height:1.15;overflow-wrap:anywhere}
+.royalText b{font:700 clamp(14px,4.7cqi,22px) var(--song)}
+.royalText strong{margin:3px 0;color:#fff1cb;font:700 clamp(26px,10cqi,52px)/1.1 Georgia,var(--song)}
+.royalText.several strong{font:700 clamp(15px,4.8cqi,23px)/1.28 var(--song)}
+.royalText span{font-weight:bold;color:#ff7867;font-size:clamp(15px,5cqi,23px)}
+.scoreChart{background:#06271e;border:1px solid #a88d50;padding:8px 12px;margin:7px 2.1%;border-radius:6px}
+.scoreChart .between{font:700 17px var(--song);color:#ffdb8c}
+.scoreChart .between small,.rankNote{font:12px/1.6 system-ui;color:#d6d3b0;text-align:center}
+.rankNote{padding:6px 5%}
+.plot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;padding:6px 0;text-align:right;color:#ddd7b2;font:12px/1.1 system-ui}
+.traces{display:block;width:100%;background:linear-gradient(90deg,#dab97726 1px,transparent 1px) 0 0/10% 100%,linear-gradient(#dab97730 1px,transparent 1px) 0 0/100% 25%;margin:6px auto}
+.chartKey{display:flex;gap:6px 12px;justify-content:center;flex-wrap:wrap;font-size:13px}
+.chartKey span:before{content:'';display:inline-block;width:10px;height:3px;background:var(--lineColor);margin:0 5px 3px 0}
+.bars>div{display:grid;grid-template-columns:3em 1fr 3em;gap:6px;align-items:center;font:bold 14px/1.65 system-ui;text-align:left}
+.bars b{text-align:right}
+.bars i{background:#ede59113;height:6px;border-radius:3px}
+.bars i b{display:block;height:100%;border-radius:3px}
+.silk:before,.silk:after,.decree{display:block;content:'';width:100%;background:var(--honours,none) 0 78.94737%/100% auto no-repeat;aspect-ratio:941/60}
+.silk:after{aspect-ratio:941/73;background-position:0 88.59890%}
+.decree{aspect-ratio:941/83;background-position:0 100%;text-align:center;font:700 21px var(--song)}
+.courtTable,.archive{width:91%;margin:0 auto;background:linear-gradient(105deg,#836a2624,transparent 26%,#191f0d40),#05231b;border-inline:2px solid #aa8745;border-collapse:collapse;font-size:clamp(15px,4.6vw,21px);text-align:center;table-layout:fixed}
+.courtTable :is(th,td){padding:6px 0}
+.courtTable th{font:700 1em var(--song);color:#f4d993}
+.courtTable td{border-top:1px solid #dab56967;font-weight:650}
+.courtTable :is(th,td)+:is(th,td){border-left:1px solid #aa87454a}
+.courtTable .foremost{color:#fff0ae;background:linear-gradient(90deg,#a07a313d,#ffcc543a,#a07a313d);box-shadow:inset 0 1px #ffc846,inset 0 -1px #b79a4e}
+.courtTable svg{width:18px;margin-right:3px}
+.archive{font-size:16px}
+.archive .monthResult{margin:0;padding:12px;border-bottom:1px solid #bea56d6b}
+.rankExtras{padding:10px 4.5% 24px;background:#06271f}
+.rankExtras .leagueBoard{padding:10px;border-radius:6px;margin-top:6px}
+.rankExtras .ledgerDetails>summary{font-weight:700;cursor:pointer;padding:10px;color:#ffdb90;background:#123d30;border:1px solid #b697544f;border-radius:6px}
+.royalReport{padding:0 0 10px;overflow:hidden;border-radius:10px}
+.royalReport>.between,.royalReport>.note{padding:8px 4%}
+.royalReport .reportScroll{margin:0 3%;border-radius:3px;border-color:#b38c45;background:#05281f}
+.royalReport .reportScroll table th:first-child{background:#0c352a}
+.royalReport .kingBanner{padding:0;border:0;background:none;border-radius:0}
+.royalReport .kingBanner .royalText strong{margin:4px 0}
+.royalReport .kingBanner .royalText span{font-size:18px}
+@media(max-width:360px){.scoreChart .between{font-size:15px}.courtTable th{font-size:14px}.dynastyRank .modHead button{top:1px;left:1px;width:36px;height:36px}}
