@@ -637,3 +637,8 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 }
 .royalText.vacant strong{font-size:clamp(19px,7.3cqi,40px);white-space:nowrap;margin:7px 0}
 .royalText.several bdi{display:block}
+
+/* An unobtrusive play prompt while the browser waits for user activation. */
+.musicCue[hidden]{display:none}
+.musicCue{position:absolute;top:0;left:50%;transform:translateX(-50%);padding:4px 12px;font:600 12px/1.4 system-ui;color:#ffe2a4;background:#011912d9;border:1px solid #bf9b54a3;border-top:0;border-radius:0 0 10px 10px;white-space:nowrap}
+.musicCue:active:not(:disabled){transform:translateX(-50%)}
