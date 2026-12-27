@@ -20,6 +20,9 @@ function createRanks(){
       }
       row.games++;
       row.score+=out.delta[i];
+      // Only this temporary match, including any seats replaced between rounds.
+      if(!row.trend)row.trend=row.games===1?[0]:[];
+      row.trend[m.played+1]=row.score;
       row.positive+=Number(out.delta[i]>0);
       row.best=Math.max(row.best??-Infinity,out.delta[i]);
       row.kongNet+=g.kongDelta[i];
