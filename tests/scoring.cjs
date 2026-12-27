@@ -30,9 +30,33 @@ for(const [name,tiles] of Object.entries(cases)){
  assert.equal(score?.traits[0],name,name);
  assert.equal(score.fan,base,name);assert.equal(score.value,2**base,name);
  assert.equal(handValue(hand,[],{self:true}).fan,base+Number(['鸡胡','平胡','碰碰胡','混一色','七对'].includes(name)),name);
- assert.equal(!!ronValue(hand.slice(0,-1),[],hand.at(-1)),base>=2,name);
+ assert.equal(!!ronValue(hand.slice(0,-1),[],hand.at(-1)),base>=1,name);
  checked.add(name);
 }
+// 模拟非首巡弃牌，排除人胡；同一张牌在旧版不触发吃胡。
+for(const name of ['碰碰胡','混一色','鸡胡','平胡']){
+ const table=newTable(freshDeck(),0);
+ table.ops=[[0,'d',21],[1,'d',22]];
+ table.h[1]=parse(cases[name]);
+ const tile=table.h[1].pop();
+ table.h[0][0]=tile;
+ table.h[2]=parse('1112223334445p');
+ table.h[3]=parse('1112223334445s');
+ assert(step(table,0,['d',tile]));
+ if(name==='鸡胡'||name==='平胡'){
+   assert.equal(table.stage,'play');
+   assert.equal(table.turn,1);
+   continue;
+ }
+ assert.equal(table.stage,'ask');
+ assert.equal(takeWin({...table,scoring:'gd2'},1),null);
+ assert(step(table,1,['h',tile]));
+ assert.equal(table.out.wins[0].fan,1);
+ assert.deepEqual(table.out.winDelta,[-2,2,0,0]);
+}
+const boosted=parse('123m 345p 678s 55511z');
+assert.equal(ronValue(boosted.slice(0,-1),[],27).fan,1);
+assert.equal(ronValue(boosted.slice(0,-1),[],27,{scoring:'gd2'}),null);
 const q=newTable(freshDeck(),0);
 q.h[0]=parse(cases.鸡胡);q.h[1]=parse(cases.鸡胡);
 assert.equal(selfWin(q,0).traits[0],'天胡');
