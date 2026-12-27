@@ -129,21 +129,28 @@ function legacyHandValue(h,m=[],ctx={}){
  return best;
 }
 // 广东鸡平胡桌规。番和分分开保存，value 始终是单家应付分数。
+const SCORING='gd2';
 const FAN={
- 鸡胡:[0,'普通四组一将，有顺有刻'],平胡:[1,'四组顺子，字牌也可作将'],
- 碰碰胡:[2,'四组刻子或杠和一对将'],混一色:[2,'一门数牌和字牌'],
- 七对:[2,'本桌保留。门清七对，四张一样可算两对'],
- 清一色:[4,'只用一门数牌，无字牌'],混碰:[4,'混一色的碰碰胡'],混七对:[4,'本桌保留。混一色的七对'],
- 清碰:[5,'清一色的碰碰胡'],清七对:[5,'本桌保留。清一色的七对'],
- 混幺九:[5,'数牌一、九和字牌组成，须同时有数牌和字牌'],
- 小三元:[5,'两组三元刻，另一种三元牌作将'],小四喜:[5,'三组风刻，第四种风作将'],
- 字一色:[6,'全是字牌'],清幺九:[6,'全是数牌的一和九'],
- 大三元:[6,'中、发、白各成刻或杠'],大四喜:[6,'东、南、西、北各成刻或杠'],
- 九莲宝灯:[6,'门清同门 1112345678999，另加同门任一张'],
- 十三幺:[6,'六种一九和七种字牌各一张，其中一种成对'],
- 天胡:[6,'庄家起手即胡'],地胡:[6,'闲家首次摸牌自摸，此前无人碰杠'],
- 人胡:[6,'闲家胡庄家打出的第一张牌，此前无人开杠']
+ 鸡胡:[0,'普通四组一将，有顺有刻'],平胡:[0,'四组顺子，字牌也可作将'],
+ 碰碰胡:[1,'四组刻子或杠和一对将'],混一色:[1,'一门数牌和字牌'],
+ 七对:[2,'门清，七组对子'],清一色:[2,'只用一门数牌，无字牌'],混碰:[2,'混一色的碰碰胡'],
+ 混七对:[3,'混一色的七对'],豪华七对:[3,'门清七对，至少一组四张相同的牌，未开杠'],
+ 混幺九:[3,'数牌一、九和字牌组成，须同时有数牌和字牌'],清碰:[3,'清一色的碰碰胡'],
+ 清七对:[4,'清一色的七对'],
+ 清幺九:[5,'全是数牌的一和九'],清豪华七对:[5,'清一色的豪华七对'],
+ 小三元:[6,'两组三元刻，另一种三元牌作将'],小四喜:[6,'三组风刻，第四种风作将'],
+ 字一色:[7,'全是字牌'],大三元:[7,'中、发、白各成刻或杠'],大四喜:[7,'东、南、西、北各成刻或杠'],
+ 九莲宝灯:[7,'门清同门 1112345678999，另加同门任一张'],
+ 十三幺:[7,'六种一九和七种字牌各一张，其中一种成对'],
+ 天胡:[7,'庄家起手即胡'],地胡:[7,'闲家首次摸牌自摸，此前无人碰杠'],
+ 人胡:[7,'闲家胡庄家打出的第一张牌，此前无人开杠']
 };
+// 加番资格跟随牌型，避免调低基础番后把固定分牌型也纳入加番。
+const bonusHands=new Set(['鸡胡','平胡','碰碰胡','混一色','七对']);
+// 已发牌的旧局与验牌沿用当时的番数，不给旧版七对追加豪华牌型。
+const oldFans={鸡胡:0,平胡:1,碰碰胡:2,混一色:2,七对:2,清一色:4,混碰:4,混七对:4,
+ 清碰:5,清七对:5,混幺九:5,小三元:5,小四喜:5,字一色:6,清幺九:6,大三元:6,大四喜:6,
+ 九莲宝灯:6,十三幺:6,天胡:6,地胡:6,人胡:6};
 function handValue(h,m=[],ctx={}){
  if(ctx.legacy)return legacyHandValue(h,m,ctx);
  if(h.length+3*m.length!==14)return null;
@@ -152,12 +159,14 @@ function handValue(h,m=[],ctx={}){
  const c=count(h),events=ctx.event||[],common=events.filter(k=>Object.hasOwn(FAN,k));
  const suits=new Set(all.map(t=>Math.floor(t/9))),honors=suits.delete(3);
  const pure=suits.size===1&&!honors,mixed=suits.size===1&&honors;
+ const previous=ctx.scoring==='gd1';
+ const baseOf=k=>previous?oldFans[k]:FAN[k][0];
  let best=null;
  function score(names,sets=[]){
-   const main=[...names,...common].sort((a,b)=>FAN[b][0]-FAN[a][0])[0];
-   const base=FAN[main][0],traits=[main];
+   const main=[...names,...common].sort((a,b)=>baseOf(b)-baseOf(a))[0];
+   const base=baseOf(main),traits=[main];
    let fan=base;
-   if(base<4){
+   if(bonusHands.has(main)){
      for(const t of sets){
        if(t>=31){traits.push(tileName(t)+'刻 +1');fan++}
        if(t===ctx.wind){traits.push('门风刻 +1');fan++}
@@ -183,7 +192,10 @@ function handValue(h,m=[],ctx={}){
    const off=Math.floor(h[0]/9)*9;
    if([3,1,1,1,1,1,1,1,3].every((n,i)=>c[off+i]>=n))common.push('九莲宝灯');
  }
- if(!m.length&&c.every(n=>n%2===0))score([pure?'清七对':mixed?'混七对':'七对']);
+ if(!m.length&&c.every(n=>n%2===0)){
+   const luxury=!previous&&c.includes(4);
+   score([luxury?(pure?'清豪华七对':'豪华七对'):(pure?'清七对':mixed?'混七对':'七对')]);
+ }
  for(let p=0;p<34;p++)if(c[p]>=2){
    c[p]-=2;
    splitSets(c,[],[],(trip,runs)=>{
@@ -213,7 +225,7 @@ function contextFor(q,i,ron=false){
  }
  if(q.scoring&&ron&&q.ops[0]?.[0]===q.dealer&&q.ops[0][1]==='d'&&
     q.ops.slice(1).every(a=>a[1]==='h'||a[1]==='x'))event.push('人胡');
- return {event,wind,known:true,ron,self:!ron,legacy:!q.scoring};
+ return {event,wind,known:true,ron,self:!ron,scoring:q.scoring,legacy:!q.scoring};
 }
 function ronValue(hand,sets,t,ctx={}){
  const f=handValue([...hand,t],sets,{...ctx,ron:true,known:true});
@@ -226,7 +238,7 @@ function selfWin(q,i){
 }
 const takeWin=(q,i)=>ronValue(q.h[i],q.m[i],q.last[1],contextFor(q,i,true));
 function newTable(deck,dealer,size=4){
-  const q={scoring:'gd1',deck,dealer,h:seq(size,()=>[]),m:seq(size,()=>[]),r:seq(size,()=>[]),ops:[],kongDelta:seq(size,()=>0),lo:0,hi:136,turn:dealer,stage:'play',picked:true,last:null,out:null};
+  const q={scoring:SCORING,deck,dealer,h:seq(size,()=>[]),m:seq(size,()=>[]),r:seq(size,()=>[]),ops:[],kongDelta:seq(size,()=>0),lo:0,hi:136,turn:dealer,stage:'play',picked:true,last:null,out:null};
   for(const n of [4,4,4,1])for(let j=0;j<size;j++)for(let t=0;t<n;t++)q.h[(dealer+j)%size].push(deck[q.lo++]);
   q.h=q.h.map(sorted);q.h[dealer].push(deck[q.lo++]);return q;
 }
@@ -398,7 +410,8 @@ async function verify(v,receipt){
   const w=await shuffled(z.id,z.seeds,z.prior);
   if(w.seal!==z.seal||w.dealer!==g.dealer)return {ok:false,why:'重算牌墙与开局摘要不符'};
   const q=newTable(w.deck,w.dealer,v.seats.length);
-   if(!g.scoring)delete q.scoring;
+  if(g.scoring&&g.scoring!==SCORING&&g.scoring!=='gd1')return {ok:false,why:'未识别的计分版本'};
+  q.scoring=g.scoring;
   const check=()=>{const saved=receipt.trail[q.ops.length];return !saved||saved===trace(q.h[me],seatTurn(q,me),q.hi-q.lo,q.m[me])};
   if(!check())return {ok:false,why:'起手牌不符'};
   // 公开牌谱省略过牌。按重算的响应顺序补齐匿名的过牌，包括尾张和多响。
@@ -842,7 +855,7 @@ function waitingForPlayer(s){
   const q=s.game;
   return !s.seats[q.turn].online&&(q.stage==='ask'||options(q,q.turn).some(([k])=>k!=='d'));
 }
-const RULES_ID='nf-temp-v2';
+const RULES_ID='nf-temp-v3';
 const VERSION_NOTE='牌桌版本不同，请让房主用新版网页重新保存邀请文件，各家使用同一版。';
 const validCode=x=>/^NT-[A-Za-z0-9_-]{22}$/.test(x);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1676,6 +1689,7 @@ function waiting(v){
   ${!room.failed&&!room.bots?btn('reconnect',icon('rotate',18)+'重新连接','secondary'):''}${btn('quit','返回首页','soft')}</div></section>`;
 }
 function rules(){
+  const levels=[...new Set(Object.values(FAN).map(([fan])=>fan))].sort((a,b)=>a-b);
   dialog('rules','本桌玩法',`<h3>临时牌桌</h3><p>流局计入局数。按整场净分评选 MJ King，同分并列。换人使用新昵称，离桌者保留本场成绩。没有跨桌积分或云端记录。</p><h3>广东鸡平胡 · 2 番起可吃胡</h3>
   <p>2、3、4 人均用 136 张牌，按实际人数轮流摸打，万、筒、条和东南西北中发白各 4 张。无花牌、无百搭，不买马。首局随机定庄，庄家 14 张先打，闲家 13 张，按逆时针轮流摸打。</p>
   <h3>倒计时与音效</h3><p>轮到出牌时，桌中央保留余牌数，出牌人所在方向亮起金色的 20 秒倒计时。自己在下方，下家在右，对家在上，上家在左。最后 5 秒提醒出牌人，超时仍可操作，不自动打牌。响应碰、杠、胡时不公开行动人。点喇叭可试听粤语女声、调整背景音乐或静音。出牌报牌名，碰、杠、胡和自摸报动作。</p>
@@ -1684,12 +1698,12 @@ function rules(){
   <p>开杠后立即记分，多次杠可累加。若流局，本局杠分全部退回。碰牌不计分。</p>
   <h3>鸡平胡 · 本桌计分</h3>
   <p>四组一将、七对或十三幺可胡。吃胡须满 2 番，自摸不限。每多 1 番分数翻倍，杠分另算。同一手只选总分最高的合法拆法，主牌型不相加。</p>
-  <div class="rules">${Array.from({length:7},(_,n)=>'<div>'+n+' 番<b>'+(2**n)+' 分</b></div>').join('')}</div>
+  <div class="rules">${levels.map(n=>'<div>'+n+' 番<b>'+(2**n)+' 分</b></div>').join('')}</div>
   <h3>主牌型</h3>
-  ${[0,1,2,4,5,6].map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番 · '+(2**n)+' 分　'+rows.map(([k])=>k).join('、')+'</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
+  ${levels.map(n=>{const rows=Object.entries(FAN).filter(([k,v])=>v[0]===n);return '<details class="fans"><summary>'+n+' 番 · '+(2**n)+' 分　'+rows.map(([k])=>k).join('、')+'</summary>'+rows.map(([k,v])=>'<div><b>'+k+'</b><span>'+v[1]+'</span></div>').join('')+'</details>'}).join('')}
   <h3>加番与封顶</h3><p>鸡胡、平胡、碰碰胡、混一色和普通七对可加番。自摸、门风刻、中发白每一刻各加 1 番，杠也算刻。庄家为东，不计圈风。普通牌最多 5 番。杠上开花、海底捞月至少 3 番，河底捞鱼至少 2 番，保底不重复加。</p>
-  <p>4 番及以上的主牌型按固定分结算，6 番特例可超过封顶。自摸由其他玩家各付一份。例如混一色自摸 3 番，每家付 8 分。清一色自摸固定 4 番，每家付 16 分。</p>
-  ${room?.v?.game&&!room.v.game.scoring?'<p class="warn">本局沿用更新前的旧番表，下一局切换新规则。</p>':''}
+  <p>其余主牌型按表中固定分结算。自摸由其他玩家各付一份。例如混一色自摸无其他加番时为 2 番，每家付 4 分。清一色自摸固定 2 番，每家付 4 分。7 番为每家 128 分。</p>
+  ${room?.v?.game&&room.v.game.scoring!==SCORING?'<p class="warn">本局沿用更新前的旧番表，下一局切换新规则。</p>':''}
   <p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
   <h3>好友联机</h3><p>房主复制邀请链接，私发给同桌好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。对局中切到后台会保留座位并停止心跳，超过 3 秒按离线处理。回到前台自动同步，若已换房主则跟随新房主。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
