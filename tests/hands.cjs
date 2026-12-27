@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
       const v=room.v=clone(base),g=v.game;
       v.phase='over';v.me=me;v.bots=false;v.stamp.seal=null;
       v.seats.forEach((p,i)=>p.name=['甲','乙','丙','丁'][i]);
-      g.h=four(i=>seq(i===3?7:13,t=>t));g.m=[[],[],[],[{k:'p',t:16},{k:'a',t:21}]];
+      g.h=seq(4,i=>seq(i===3?7:13,t=>t));g.m=[[],[],[],[{k:'p',t:16},{k:'a',t:21}]];
       g.stage='over';g.out={w:n<0?-1:0,delta:[6,-2,-2,-2],winDelta:[6,-2,-2,-2],traits:['平胡'],value:2};
       if(n===0)g.h[0].push(8);
       if(n>0)Object.assign(g.out,{wins:seq(n,i=>({i,traits:['平胡'],value:2})),from:3,t:8});

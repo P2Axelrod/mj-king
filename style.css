@@ -462,3 +462,16 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .kingBanner strong{display:block;font:700 27px/1.5 var(--song);color:#fff4d8;margin:6px 0}
 .kingBanner span{font-size:19px;font-weight:bold}
 @media(max-width:380px){.report th,.report td{min-width:41px;font-size:13px}.report th:first-child{min-width:56px;font-size:12px}.report tbody tr:first-child td{font-size:15px}}
+.sizes{border:0;padding:0;margin:0 0 16px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sizes legend{margin-bottom:8px;color:var(--gold);font-weight:700}
+.sizes label{position:relative;cursor:pointer}
+.sizes input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+.sizes span{display:block;text-align:center;padding:10px 0;background:#052e2788;color:#e2f2df;font-size:17px;border:1px solid #efd29252;border-radius:12px}
+.sizes input:checked+span{background:linear-gradient(#ffe9b7,#edc17c);border-color:#ffe0a2;color:#402b17;font-weight:bold}
+.sizes input:focus-visible+span{outline:2px solid white;outline-offset:2px}
+.seats2 .arena{grid-template-columns:1fr}
+.seats2 .river.straight{grid-template-columns:repeat(9,var(--w))}
+@media(max-width:720px) and (orientation:portrait){
+  .seats2 .river.straight{--w:min(8.3vw,3.95vh)}
+  .seats2 .opposite{margin-top:8px}
+}

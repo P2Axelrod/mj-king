@@ -1,8 +1,8 @@
 // node tests/scoring.cjs from repository root
 const assert=require('node:assert/strict');
 const source=require('node:fs').readFileSync('game.js','utf8').split('const $=s=>document.querySelector')[0];
-const {FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor}=new Function(
- require('node:fs').readFileSync('ranks.js','utf8')+';return '+source+'return {FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor};})();')();
+const {kongTransfer,FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor}=new Function(
+ require('node:fs').readFileSync('ranks.js','utf8')+';return '+source+'return {kongTransfer,FAN,handValue,ronValue,newTable,freshDeck,selfWin,takeWin,step,contextFor};})();')();
 function parse(s){
  return s.split(' ').flatMap(group=>[...group.slice(0,-1)].map(n=>'mpsz'.indexOf(group.at(-1))*9+Number(n)-1));
 }
@@ -48,3 +48,15 @@ assert(step(a,0,['w']));assert.deepEqual(a.out.winDelta,[48,-16,-16,-16]);
 const b=newTable(freshDeck(),0);b.h[0]=parse(cases.鸡胡);delete b.scoring;
 assert.equal(selfWin(b,0).value,16); // old saved Heavenly Hand
 console.log(checked.size,'patterns, bonuses, thresholds, settlement and legacy scoring passed');
+for(const size of [2,3,4]){
+ const game=newTable(freshDeck(),0,size);
+ assert.equal(game.lo,13*size+1);
+ assert.deepEqual(game.h.map(h=>h.length),[14,...Array(size-1).fill(13)]);
+ game.ops=[[0,'d',20]];game.h[0]=parse(cases.清一色);
+ assert(step(game,0,['w']));
+ assert.deepEqual(game.out.winDelta,[16*(size-1),...Array(size-1).fill(-16)]);
+ assert.deepEqual(kongTransfer(0,'a',0,size),[2*(size-1),...Array(size-1).fill(-2)]);
+ assert.deepEqual(kongTransfer(0,'b',1,size),[size-1,...Array(size-1).fill(-1)]);
+ assert.deepEqual(kongTransfer(1,'k',0,size),[-3,3,...Array(size-2).fill(0)]);
+}
+console.log('2/3/4 seats: self-draw and three kong payouts OK');
