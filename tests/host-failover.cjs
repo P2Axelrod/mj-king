@@ -2,7 +2,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const source=fs.readFileSync('game.js','utf8').split('const $=s=>document.querySelector')[0]
  .replace(/const routes=.*;/,'const routes=[];');
-const factory=new Function('BroadcastChannel',fs.readFileSync('ranks.js','utf8')+'\nreturn '+source+'return {ranks,Session,botMove,verify,newTable,freshDeck,options,waitingForPlayer,look,doMove};})();');
+const factory=new Function('BroadcastChannel',fs.readFileSync('ranks.js','utf8')+'\nreturn '+source+'return {ranks,Session,botMove,verify,newTable,freshDeck,options,waitingForPlayer,setPresence,graceLeft,localBackup,look,doMove};})();');
 const pages=[],errors=[];
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function add(i,saved=null){
@@ -60,11 +60,16 @@ async function solo(){
  const q=r.s.game;
  const n=q.ops.length;
  if(q.turn===remaining)await play(remaining);
- else if(!r.paused)await wait(()=>q.ops.length>n);
- else assert(r.v.waiting);
+ else {
+   assert(r.v.waiting);
+   await sleep(1200);
+   assert.equal(q.ops.length,n,'no immediate takeover discard');
+ }
+ assert(r.s.seats[0].autoAt>=last+30000,'the former host also has time to return');
  for(let i=0;i<3;i++)await add(i,saved[i]);
  await wait(()=>pages.every(p=>p.test.r.v.owner===remaining)&&r.s.seats.every(p=>p.online));
  await wait(()=>pages.every(p=>p.test.r.v.game.n===r.s.game.ops.length));
+ assert(r.s.seats.every(p=>p.autoAt===undefined));
  console.log('All restored, including old host');
  for(let n=0;n<300&&r.s.phase==='game';n++)await play(remaining);
  await wait(()=>pages.every(p=>p.test.r.v.phase==='over'));
@@ -189,6 +194,26 @@ async function offlineChoices(){
    r.broadcast=()=>{};
    assert(t.options(q,1).some(a=>a[0]===kind),kind);
    assert.equal(t.waitingForPlayer(s),kind!=='d',kind);
+   const p=s.seats[1];
+   t.setPresence(p,false);
+   const deadline=p.autoAt;
+   assert(t.graceLeft(s)>29000&&t.graceLeft(s)<=30000);
+   t.setPresence(p,false);
+   assert.equal(p.autoAt,deadline);
+   const copy=t.localBackup(structuredClone(s),deadline-12000);
+   t.setPresence(copy.seats[1],false);
+   assert(t.graceLeft(copy)>11000&&t.graceLeft(copy)<=12000,'preserve remaining delay on migration');
+   if(kind==='d'){
+     r.bot();
+     await sleep(1050);
+     assert.equal(q.ops.length,0);
+     t.setPresence(p,true);r.bot();
+     assert.equal(t.graceLeft(s),0);
+     t.setPresence(p,false);
+     assert(p.autoAt>deadline,'new disconnect starts a fresh window');
+   }
+   // Simulate expiry. Even then a human's special choices must wait.
+   p.autoAt=Date.now()-1;
    r.bot();
    if(kind==='d'){
      await wait(()=>q.ops.length>0);
