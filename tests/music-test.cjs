@@ -8,10 +8,10 @@ const {chromium}=require('playwright');
   const errors=[];p.on('pageerror',e=>errors.push(e.message));
   p.setDefaultTimeout(6000);
   await p.route('**/*',route=>{
-    const {file,path}=require('./static-file.js')(route);
+    const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
     if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8')
       .replace('bootArt();','window.T={get src(){return currentMusic?.track===tableMusic?currentMusic.source:null},get gain(){return currentMusic?.gain.gain.value},announceWord};bootArt();')});
-    return ['style.css','index.html','ranks.js','teahouse.mp3'].includes(file)?route.fulfill({path}):route.abort();
+    return ['style.css','index.html','ranks.js','teahouse.mp3'].includes(file)?route.fulfill({path:file}):route.abort();
   });
   await p.addInitScript(()=>{
     localStorage.setItem('nf-audio-test','mandarin');

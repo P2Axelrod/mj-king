@@ -5,9 +5,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  const p=await b.newPage({viewport:{width:360,height:760}});
  await p.addInitScript(()=>{Date.now=()=>Date.parse('2026-12-31T15:59:50Z')});
  await p.route('**/*',route=>{
-  const {file,path}=require('./static-file.js')(route);
+  const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
   if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();','window.r=ranks;bootArt();')});
-  return ['style.css','index.html','ranks.js','palace.webp','honours.webp'].includes(file)?route.fulfill({path}):route.abort();
+  return ['style.css','index.html','ranks.js','palace.webp','honours.webp'].includes(file)?route.fulfill({path:file}):route.abort();
  });
  await p.goto('https://p2axelrod.github.io/mj-king/test/');
  await p.waitForSelector('.has-palace #nickname');

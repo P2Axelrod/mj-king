@@ -1517,7 +1517,7 @@ async function clearSeat(id){
 // Both illustrations are local assets. Keep the semantic controls usable if a download fails.
 const artPending=new Set();
 function artURL(name){
-  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./assets/'+name+'.webp?v=jiangshan1';
+  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp?v=jiangshan1';
 }
 function loadArt(name){
   if(artPending.has(name))return;
@@ -1808,8 +1808,8 @@ try{
   if(mode){soundOn=mode!=='mute';cantonese=mode!=='mandarin';voiceOn=mode==='voice'||mode==='mandarin'}
 }catch{}
 // Cache each loop separately. Only the current screen can start a source.
-const coverMusic={name:'山河争鼎',meta:'nf-intro',url:'./assets/coronation.mp3',offset:0};
-const tableMusic={name:'茶楼小憩',meta:'nf-track',url:'./assets/teahouse.mp3',offset:0};
+const coverMusic={name:'山河争鼎',meta:'nf-intro',url:'./coronation.mp3',offset:0};
+const tableMusic={name:'茶楼小憩',meta:'nf-track',url:'./teahouse.mp3',offset:0};
 const musicKey=soundKey+'-music';
 let musicOn=true,musicVolume=30,currentMusic=null,musicSleeping=false;
 function musicURL(track){
@@ -1918,7 +1918,7 @@ function callName([,kind,t]){
 const yueWords=[...seq(34,tileName),'碰','杠','胡','自摸'];
 const slotSeconds=.84;
 let yueBuffer=null,yueLoading=false,yueFailed=false;
-function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./assets/calls-yue.mp3?v=clear-c'}
+function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./calls-yue.mp3?v=clear-c'}
 async function loadYue(){
   if(!audioBus||yueBuffer||yueLoading||yueFailed)return;
   yueLoading=true;
