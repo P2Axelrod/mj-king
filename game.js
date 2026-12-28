@@ -408,8 +408,9 @@ function refreshHonours(s){
   return true;
 }
 function look(s,i){
-  const z=s.stamp;
-  return clone({id:s.id,honours:s.honours,leagueRound:s.phase==='over'?s.leagueRound:undefined,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:waitingForPlayer(s),me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
+  const z=s.stamp,decision=waitingForPlayer(s);
+  const rejoining=!decision&&graceLeft(s)>0;
+  return clone({id:s.id,honours:s.honours,leagueRound:s.phase==='over'?s.leagueRound:undefined,bots:s.bots,owner:s.owner||0,term:s.term||0,waiting:decision||rejoining,rejoining,me:i,phase:s.phase,rev:s.rev,round:s.round,scores:s.scores,ranking:!s.bots&&s.phase!=='game'?ranks.snapshot():undefined,
     seats:s.seats.map(p=>p&&({name:p.name,ready:p.ready,online:p.online})),
     stamp:z&&{id:z.id,prior:z.prior,commits:z.commits,seal:z.seal,opened:z.seeds.map(Boolean),seeds:s.phase==='over'?z.seeds:null},
     game:s.game&&visible(s.game,i)});
@@ -840,6 +841,30 @@ class Channel{
 }
 
 const TURN_MS=20000,OFFLINE_MS=3000,HEARTBEAT_MS=650;
+const REJOIN_MS=30000;
+// Housekeeping can change hosts after 3 s. Each human seat gets its own
+// recovery window, starting once per outage, independent of whose turn it is.
+function setPresence(p,online){
+  if(online)delete p.autoAt;
+  else if(p.online||!Number.isFinite(p.autoAt))p.autoAt=Date.now()+REJOIN_MS;
+  p.online=online;
+}
+function graceLeft(s){
+  if(s?.phase!=='game'||s.bots)return 0;
+  const p=s.seats[s.game.turn];
+  return !p.online&&!p.bot?Math.max(0,Math.min(REJOIN_MS,(p.autoAt||0)-Date.now())):0;
+}
+function localBackup(snapshot,sentAt){
+  // Keep remaining durations when another phone's wall clock differs.
+  if(snapshot?.phase==='game'){
+    const now=Date.now();
+    for(const p of snapshot.seats)if(!p.online&&!p.bot){
+      const left=Number.isFinite(sentAt)&&Number.isFinite(p.autoAt)?p.autoAt-sentAt:REJOIN_MS;
+      p.autoAt=now+Math.max(0,Math.min(REJOIN_MS,left));
+    }
+  }
+  return snapshot;
+}
 // Concurrent hosts can exist during a partition. Prefer more player decisions,
 // then a newer election, a fresher starting log, and finally the lower seat.
 function orderOf(s){return [s.manual||0,s.term||0,s.base||0,-(s.owner||0)]}
@@ -913,11 +938,8 @@ class Session{
     this.switchRole(true);
     this.s=this.data.state=s;
     this.data.backup=this.data.hostID=this.data.v=null;
-    // Allow other previously online guests to reattach before auto-discard.
-    this.graceUntil=Date.now()+OFFLINE_MS;
-    this.rejoining=s.seats.map((p,i)=>p.online&&i!==this.owner&&i!==me);
     s.owner=me;s.term=(s.term||0)+1;s.base=s.game.ops.length;
-    s.seats.forEach((p,i)=>{p.online=i===me});
+    s.seats.forEach((p,i)=>setPresence(p,!!p.bot||i===me));
     this.data.turnKey=s.stamp.id+'/'+s.game.ops.length;
     this.broadcast();this.announce();
     this.notice('已接管牌桌，正在同步其他玩家');
@@ -975,7 +997,10 @@ class Session{
   }
   async start(){
     if(this.bots){this.s.seats.forEach(x=>x.online=true);return this.serial(()=>this.begin())}
-    if(this.host)for(const p of this.guests)if(p)this.last.set(p.id,Date.now());
+    if(this.host)for(const p of this.guests)if(p){
+      this.last.set(p.id,Date.now());
+      if(!p.online&&this.s.phase==='game')setPresence(p,false);
+    }
     this.persist();this.change();
     const net=this.net=new Channel(this.data.room,this.data.identity,this.host,
       (id,msg)=>this.serial(()=>this.message(id,msg)),
@@ -1064,7 +1089,7 @@ class Session{
       if(this.guests.some(silent))this.serial(()=>{
         if(!this.host||this.asleep||this.recovering)return;
         let dirty=false;
-        for(const p of this.guests)if(silent(p)){p.online=false;dirty=true}
+        for(const p of this.guests)if(silent(p)){setPresence(p,false);dirty=true}
         if(dirty){this.broadcast();this.announce()}
       });
     }
@@ -1128,9 +1153,8 @@ class Session{
         this.sendOne(i,true);return;
       }
       this.last.set(id,Date.now());
-      if(this.rejoining)this.rejoining[i]=false;
       this.net.direct.offer(id,x.rtc);
-      if(!s.seats[i].online){s.seats[i].online=true;dirty=true}
+      if(!s.seats[i].online){setPresence(s.seats[i],true);dirty=true}
       const c=x.cmd;
       if(c&&c.round===s.round){
         if(c.kind==='ready'&&['lobby','over'].includes(s.phase)&&typeof c.value==='boolean'&&s.seats[i].ready!==c.value){
@@ -1183,7 +1207,7 @@ class Session{
         (c.kind==='seed'&&(v.phase!=='open'||!!v.stamp.opened[v.me]));
       if(done)this.pending=null;
     }
-    this.data.backup=x.backup||null;
+    this.data.backup=localBackup(x.backup||null,x.sentAt);
     if(v.phase==='over'&&!v.bots&&v.leagueRound?.[0]===v.stamp?.id&&this.data.receipt?.id===v.stamp.id)
       ranks.observeRound?.(v.leagueRound);
     if(this.recovering){
@@ -1235,7 +1259,7 @@ class Session{
     if(!p||(!force&&!p.online))return;
     const remaining=s.phase==='game'&&s.game.stage==='play'?
       this.data.frozen??Math.max(0,this.data.turnEnd-Date.now()):undefined;
-    this.net?.send(p.id,{t:'state',relay:force,backup:s.game?clone(s):null,v:look(s,i),remaining});
+    this.net?.send(p.id,{t:'state',relay:force,sentAt:Date.now(),backup:s.game?clone(s):null,v:look(s,i),remaining});
   }
   sendAll(){if(!this.bots)for(let i=0;i<4;i++)if(i!==this.owner)this.sendOne(i)}
   broadcast(){
@@ -1245,7 +1269,7 @@ class Session{
       if(this.data.turnKey!==key){
         this.data.turnKey=key;this.data.turnEnd=Date.now()+TURN_MS;this.data.frozen=null;
       }
-      if(waitingForPlayer(this.s)){
+      if(waitingForPlayer(this.s)||graceLeft(this.s)){
         this.data.frozen??=Math.max(0,this.data.turnEnd-Date.now());
       }else if(this.data.frozen!=null){
         this.data.turnEnd=Date.now()+this.data.frozen;this.data.frozen=null;
@@ -1299,9 +1323,10 @@ class Session{
       (this.bots||!this.s.seats[this.s.game.turn].online);
     if(!auto()||waitingForPlayer(this.s))return;
     const game=this.s.game,n=game.ops.length;
-    const grace=this.rejoining?.[game.turn]?this.graceUntil-Date.now():0;
+    const grace=graceLeft(this.s);
     this.botTimer=setTimeout(()=>this.serial(()=>{
       if(!auto()||game!==this.s.game||game.ops.length!==n||waitingForPlayer(this.s))return;
+      if(graceLeft(this.s)>0)return this.bot();
       const q=this.s.game;
       // Never claim, pass, win or declare a kong for an absent human.
       const action=this.bots||!q.picked?botMove(q):['d',q.h[q.turn].at(-1)];
@@ -1734,7 +1759,7 @@ function rules(){
   <p>其余主牌型按表中固定分结算。自摸由其他玩家各付一份。例如混一色自摸无其他加番时为 2 番，每家付 4 分。清一色自摸固定 2 番，每家付 4 分。7 番为每家 128 分。</p>
   ${room?.v?.game&&room.v.game.scoring!==SCORING?'<p class="warn">本局沿用旧规则，吃胡须满 2 番。下一局起满 1 番即可吃胡。</p>':''}
   <p>吃胡时由点炮者付一份，其他人不扣分。支持一炮多响，每位选择吃胡的玩家都按自己的番数得分，点炮者支付总和。</p><p>赢家下局坐庄。多人吃胡时，从点炮者下家起按摸牌顺序选第一位赢家坐庄。末张打完无人胡则流局，不计分，原庄连庄。</p>
-  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。离线玩家普通回合自动摸打，遇到碰、杠、胡或自摸会暂停等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。对局中切到后台会保留座位并停止心跳，超过 3 秒按离线处理。回到前台自动同步，若已换房主则跟随新房主。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
+  <h3>好友联机</h3><p>房主复制邀请链接，私发给三位好友用浏览器打开。建议连接同一热点或 Wi-Fi，入座后自动尝试直连。点网络图标查看各家线路。也可以转发原网页和完整口令。四人联网发牌后，房主失联 3 秒即可单人接管。每次判定真人离线后，保留 30 秒回桌时间，原房主也一样。其他人照常操作，轮到离线者时才等剩余时间。到期只代打普通出牌，碰、杠、胡或自摸始终等本人回来。若网络中断产生多个房主，重连后优先保留真人操作次数较多的牌谱，其他分支的操作可能回退。主动解散仍会结束牌局。对局中切到后台会保留座位并停止心跳，超过 3 秒按离线处理。回到前台自动同步，若已换房主则跟随新房主。短暂断线会重试，也可点顶部网络状态重新连接。支持本机存储时，可暂离或关闭页面。在同一浏览器内打开原邀请或点击首页「返回牌局」，最近保存后 24 小时有效。退出、解散或清除本站数据会丢失座位。</p>
   <hr>${btn('fair',icon('shield')+'洗牌与隐私说明','soft full')}`,true);
 }
 function fair(){
@@ -2059,6 +2084,13 @@ function clockPulse(){
   if(!g||v.phase!=='game'||g.stage!=='play')return;
   const n=Math.max(0,Math.ceil(Math.min(TURN_MS,(room.data.turnEnd||Date.now()+TURN_MS)-Date.now())/1000));
   const el=$('#seconds');if(!el)return;
+  if(v.rejoining&&!room.recovering&&!room.lost){
+    const left=Math.ceil(graceLeft(room.snapshot)/1000);
+    const text=left?left+'s':'代打';
+    if(el.textContent!==text)el.textContent=text;
+    $('#turnClock').classList.remove('urgent');
+    return;
+  }
   if(room.recovering){el.textContent='同步';return}
   if(v.waiting){el.textContent='暂停';$('#turnClock').classList.remove('urgent');return}
   el.textContent=n?n+'s':'超时';
@@ -2133,7 +2165,7 @@ function moveBar(v){
   const ron=ask&&mine&&a.some(x=>x[0]==='h')?g.offer:null;
   let hint=mine?(ask?((ron?ron.traits[0]+' '+(ron.fan??ron.value)+' 番':a.some(x=>x[0]==='k')?'可碰或杠':'可碰')+' · '+tileName(g.last[1])):selected!==-1?'已选 '+tileName(h[selected])+' · 再点打出':g.offer?g.offer.traits[0]+' '+(g.offer.fan??g.offer.value)+' 番 · 每家 '+g.offer.value+' 分':'轮到你出牌'):(ask?'等待下一步':who(v,g.turn)+' 出牌中');
   if(room.pending)hint='同步中…';
-  if(room.paused)hint='牌局暂停，等待离线玩家回来操作';
+  if(room.paused)hint=v.rejoining?'等待 '+e(v.seats[g.turn].name)+' 回桌 · 倒计时后代打':'牌局暂停，等待离线玩家回来操作';
   else if(room.lost)hint=room.eligible?'正在接管牌桌…':'正在重连房主…';
   else if(away.length&&!mine)hint=away.join('、')+' 已离线';
   if(room.recovering)hint='正在同步最新牌局…';
