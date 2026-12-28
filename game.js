@@ -1372,7 +1372,8 @@ const pristine='<!doctype html>\n'+document.documentElement.outerHTML;
 function standalone(){
   if(!document.querySelector('link#skin'))return pristine;
   const css=Array.from(document.querySelector('#skin').sheet.cssRules,r=>r.cssText).join('\n');
-  return pristine.replace(/<link id="skin"[^>]*>/,()=>'<style id="skin">'+css+'</style>')
+  return pristine.replace(/<link rel="preload"[^>]*>/g,'')
+    .replace(/<link id="skin"[^>]*>/,()=>'<style id="skin">'+css+'</style>')
     .replace(/<script src="[^"]+"[\s\S]*?<\/script>\s*<script id="game-code"[^>]*><\/script>/,
       ()=>'<script>'+createRanks.toString()+'\n('+startNanfeng.toString()+')();</scr'+'ipt>');
 }
@@ -1541,6 +1542,26 @@ async function clearSeat(id){
 }
 // Both illustrations are local assets. Keep the semantic controls usable if a download fails.
 const artPending=new Set();
+const fontURL=document.querySelector('meta[name="nf-font"]')?.content||'./nanfeng.woff';
+// Keep the optional display face and cover music out of the first paint.
+let coverPending=false,fontStarted=false,extrasTimer;
+async function loadDisplayFont(){
+  if(fontStarted||!window.FontFace||!document.fonts)return;
+  fontStarted=true;
+  try{
+    const r=await fetch(fontURL,{priority:'low'});
+    if(!r.ok)return;
+    const face=new FontFace('Nanfeng',await r.arrayBuffer(),{weight:'700'});
+    document.fonts.add(await face.load());
+  }catch{} // The system serif stack also works offline.
+}
+function coverReady(){
+  if(!coverPending)return;
+  coverPending=false;
+  clearTimeout(extrasTimer);
+  syncMusic();
+  loadDisplayFont();
+}
 function artURL(name){
   return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp?v=jiangshan1';
 }
@@ -1548,11 +1569,18 @@ function loadArt(name){
   if(artPending.has(name))return;
   artPending.add(name);
   const img=new Image();
+  if(name==='palace'){
+    img.fetchPriority='high';
+    coverPending=true;
+    // Keep music usable if the artwork stalls.
+    extrasTimer=setTimeout(coverReady,1800);
+  }
   img.onload=()=>{
     document.documentElement.style.setProperty('--'+name,'url("'+img.src+'")');
     document.documentElement.classList.add('has-'+name);
+    if(name==='palace')coverReady();
   };
-  img.onerror=()=>artPending.delete(name);
+  img.onerror=()=>{artPending.delete(name);if(name==='palace')coverReady()};
   img.src=artURL(name);
 }
 function palaceHome(invited,edition,quick){
@@ -1598,6 +1626,7 @@ async function connect(code='',practice=false,id='',legacy=null){
   if(joining||room)return;
   joining=true;stickyError='';selected=-1;checkData=null;lastCache=null;
   try{
+    if(!practice)await vaultReady;
     let saved=legacy;
     if(!practice&&db&&(id||code)){
       active=await claim(id||await roomId(code));
@@ -1636,7 +1665,6 @@ async function exitGame(temporary=false){
   }finally{joining=false}
 }
 async function bootSeats(){
-  try{await openVault();await listSeats()}catch{db=null}
   let reloadId='',legacy=null;
   try{
     if(performance.getEntriesByType('navigation')[0]?.type==='reload'||document.wasDiscarded)reloadId=sessionStorage.getItem(vaultName);
@@ -1651,6 +1679,19 @@ async function bootSeats(){
     }
   }catch{}
   const code=validCode(joinCode)?joinCode:'';
+  // Never show a new lobby over a pending invite or restored seat.
+  const fresh=!code&&!reloadId&&!legacy;
+  if(fresh)home();
+  const marker=fresh?$('#homeError'):null;
+  await vaultReady;
+  try{await listSeats()}catch{db=null}
+  if(fresh){
+    if(marker?.isConnected&&!room&&!joining){
+      if(seatRows.length)marker.insertAdjacentHTML('afterend',resumeButtons());
+      if(!db&&globalThis.crypto?.subtle)toast('当前浏览器不支持关闭页面后返回牌局');
+    }
+    return;
+  }
   const id=code&&db?await roomId(code):reloadId;
   if(seatRows.some(x=>x.id===id))return connect(code,false,id);
   if(legacy)return connect(legacy.room,false,'',legacy);
@@ -1891,11 +1932,12 @@ async function syncMusic(){
   }
   if(!room)updateMusicCue();
   if(!track||currentMusic||!audioBus||track.loading||track.failed)return;
+  if(track===coverMusic&&coverPending)return;
   if(!track.buffer){
     track.loading=true;
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),18000);
     try{
-      const response=await fetch(musicURL(track),{signal:abort.signal});
+      const response=await fetch(musicURL(track),{signal:abort.signal,priority:'low'});
       if(!response.ok)throw Error('music');
       track.buffer=await audioBus.decodeAudioData(await response.arrayBuffer());
     }catch{track.failed=true}
@@ -2627,7 +2669,7 @@ async function exportInvitation(){
   const code=room.data.room;
   let html;try{html=makeInvitation(code)}catch{toast('无法打包样式，请分享网页和牌桌口令');return}
   if(!html.includes('name="room" content="'+code+'"')){toast('请把原网页和口令一起发给好友');return}
-  for(const [name,src] of [[tableMusic.meta,musicURL(tableMusic)],[coverMusic.meta,musicURL(coverMusic)],['nf-yue',yueURL()],['nf-palace',artURL('palace')],['nf-honours',artURL('honours')]]){
+  for(const [name,src] of [[tableMusic.meta,musicURL(tableMusic)],[coverMusic.meta,musicURL(coverMusic)],['nf-yue',yueURL()],['nf-font',fontURL],['nf-palace',artURL('palace')],['nf-honours',artURL('honours')]]){
     if(document.querySelector('meta[name="'+name+'"]'))continue;
     try{
       const response=await fetch(src);
@@ -2810,8 +2852,9 @@ window.addEventListener('pagehide',ev=>{
   background();
   if(!ev.persisted&&room&&!room.bots){room.stop();releaseSeat(active,false)}
 });
+const vaultReady=openVault().catch(()=>{db=null});
+bootSeats().then(()=>{if(!coverPending)loadDisplayFont()});
 bootArt();
-bootSeats();
 // A newly opened invitation can inherit an opener's sessionStorage copy.
 // Only reloads, restored history entries and discarded tabs may reuse it.
 if(cloudAllowed()){

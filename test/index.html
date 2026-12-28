@@ -6,21 +6,33 @@
 <meta name="referrer" content="no-referrer">
 <meta name="room" content="">
 <title>一局江山 · 广东做牌麻将</title>
-<link id="skin" rel="stylesheet" href="./style.css?v=turn1"></head>
+<link rel="preload" as="style" href="./style.css?v=fast1">
+<link rel="preload" as="image" href="./palace.webp?v=jiangshan1" fetchpriority="high">
+<style>
+html{background:#031d17}body{margin:0}
+#startup{box-sizing:border-box;min-height:100vh;min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;color:#edcc8a;background:radial-gradient(ellipse at center,#104535,#031d17 75%);font:15px/1.6 system-ui}
+#startup h1{font:700 clamp(32px,10vw,54px)/1.25 serif;margin:0;letter-spacing:.16em;padding-left:.16em}
+#startup summary{cursor:pointer;color:#c4d5bf}
+#startup details{max-width:400px;color:#dcead8}
+#startup details:not([open]){text-align:center}
+#startup h2{font-size:18px}
+</style></head>
 <body>
 <svg id="art" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute"></svg>
 <div id="scenery" aria-hidden="true"></div>
-<main id="main"><section style="max-width:440px;margin:auto;padding:10vh 7vw 40px;line-height:1.8">
-<p style="color:#efcc8a;letter-spacing:3px">广东麻将 · 四人好友桌</p>
-<h1 style="font-size:32px;margin:14px 0">一局江山</h1>
+<main id="main"><section id="startup">
+<h1>一局江山</h1>
+<div role="status">正在准备牌桌…</div>
 <div id="fileInvite"></div>
+<details><summary>长时间未打开？查看帮助</summary>
 <h2 style="font-size:20px;margin:20px 0 8px">一直停在这里？</h2>
 <p>当前窗口可能只支持预览。请保存完整的 HTML 文件，再用能运行 JavaScript 的浏览器或本地 HTML 阅读器打开。</p>
 <h2 style="font-size:20px;margin:20px 0 8px">iPhone 微信收件</h2>
 <ol style="padding-left:22px"><li>点右上角「…」，通过分享菜单选「存储到文件」。</li><li>从支持脚本及联网的 HTML 阅读器中导入这个文件，允许本页联网。</li><li>看到昵称输入框后，点「加入好友牌桌」。如果已打开游戏原文件，选「加入牌桌」并粘贴口令。</li></ol>
-<p style="color:#bad4c8">联机需要 Web Crypto 和安全 WebSocket。若无法使用，请把文件发到电脑，用新版浏览器打开。仅向同桌好友转发邀请。</p></section></main>
+<p style="color:#bad4c8">联机需要 Web Crypto 和安全 WebSocket。若无法使用，请把文件发到电脑，用新版浏览器打开。仅向同桌好友转发邀请。</p></details></section></main>
 <div id="overlay"></div>
 <div role="status" id="toast" aria-live="polite"></div>
+<link id="skin" rel="stylesheet" href="./style.css?v=fast1">
 <script src="./ranks.js?v=palace1"></script>
-<script id="game-code" src="./game.js?v=rejoin30"></script>
+<script id="game-code" src="./game.js?v=fast1"></script>
 </body></html>
