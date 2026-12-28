@@ -11,14 +11,14 @@ async function check(allow){
   const temp=fs.readFileSync('index.html','utf8').includes('临时牌桌');
   let hold,fail=false;
   await p.route('**/*',async r=>{
-   const file=new URL(r.request().url()).pathname.split('/').pop()||'index.html';
+   const {file,path}=require('./static-file.js')(r);
    if(file==='coronation.mp3'){
     if(fail)return r.abort();
     if(hold)await new Promise(resolve=>hold(resolve));
    }
    if(file==='game.js')return r.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();',
     'window.bgm=()=>({playing:currentMusic?.track.name,level:musicVolume,on:musicOn,ready:!!coverMusic.buffer,failed:!!coverMusic.failed,state:audioBus?.state});bootArt();')});
-   return fs.existsSync(file)?r.fulfill({path:file}):r.abort();
+   return fs.existsSync(path)?r.fulfill({path}):r.abort();
   });
   await p.addInitScript(()=>{
    const start=AudioBufferSourceNode.prototype.start;

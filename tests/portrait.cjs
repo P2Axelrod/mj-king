@@ -4,9 +4,9 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  try{
   const p=await browser.newPage();
   await p.route('**/*',route=>{
-    const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
+    const {file,path}=require('./static-file.js')(route);
     if(file==='game.js')return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(file,'utf8').replace('bootArt();','window.draw=(n,m)=>{clearTimeout(room.botTimer);const v=room.v;v.game.h[3]=n;v.game.h[1]=m;for(const i of [1,3]){v.game.r[i]=Array(20).fill(1);v.game.m[i]=Array(Math.floor((14-v.game.h[i])/3)).fill({k:"k",t:2})}render()};bootArt();')});
-    return ['style.css','index.html','ranks.js','teahouse.mp3','calls-yue.mp3'].includes(file)&&fs.existsSync(file)?route.fulfill({path:file}):route.abort();
+    return ['style.css','index.html','ranks.js','teahouse.mp3','calls-yue.mp3'].includes(file)&&fs.existsSync(path)?route.fulfill({path}):route.abort();
   });
   await p.addInitScript(()=>{
     // Check decoded audio offsets with system speech unavailable.

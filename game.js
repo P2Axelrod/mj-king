@@ -965,7 +965,11 @@ class Session{
     this.notice(fork?'网络恢复，已切换牌谱，部分操作已回退':'已同步新房主');
     return true;
   }
-  persist(){if(!this.stopped&&!this.dead&&!this.bots){this.lastSave=Date.now();this.data.pending=this.pending;this.hooks.save(this.data)}}
+  persist(){
+    if(this.stopped||this.dead||this.bots)return;
+    this.lastSave=Date.now();this.data.pending=this.pending;
+    return this.hooks.save(this.data);
+  }
   change(){if(!this.stopped)this.hooks.change(this)}
   issue(reason){this.failed=reason;this.change()}
   notice(x){if(!this.stopped)this.hooks.notice(x)}
@@ -976,7 +980,12 @@ class Session{
   async start(){
     if(this.bots){this.s.seats.forEach(x=>x.online=true);return this.serial(()=>this.begin())}
     if(this.host)for(const p of this.guests)if(p)this.last.set(p.id,Date.now());
-    this.persist();this.change();
+    // Persist the guest key before the host can reserve a seat for it.
+    // A mobile browser may disappear before the first state arrives.
+    if(!this.host&&!this.v)await this.persist();
+    else this.persist();
+    if(this.stopped)return;
+    this.change();
     const net=this.net=new Channel(this.data.room,this.data.identity,this.host,
       (id,msg)=>this.serial(()=>this.message(id,msg)),
       err=>{if(err)this.notice(err);this.ping(true);this.change()});
@@ -1459,7 +1468,7 @@ async function readSeat(a){
 }
 function localSave(d){
   const a=active;
-  if(!a||a.closing||room?.dead||(!d.state&&!d.v))return;
+  if(!a||a.closing||room?.dead)return;
   const {identity,...rest}=d;
   const snapshot=clone({...rest,identity:{pub:identity.pub}});
   const until=Date.now()+DAY,label=d.room.slice(-5);
@@ -1470,6 +1479,7 @@ function localSave(d){
     a.saved=true;
     try{sessionStorage.setItem(vaultName,a.id)}catch{}
   }).catch(()=>{a.saved=false;storageWarning()});
+  return a.queue;
 }
 async function releaseSeat(a,erase){
   if(!a)return;
@@ -1507,7 +1517,7 @@ async function clearSeat(id){
 // Both illustrations are local assets. Keep the semantic controls usable if a download fails.
 const artPending=new Set();
 function artURL(name){
-  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./'+name+'.webp?v=jiangshan1';
+  return document.querySelector('meta[name="nf-'+name+'"]')?.content||'./assets/'+name+'.webp?v=jiangshan1';
 }
 function loadArt(name){
   if(artPending.has(name))return;
@@ -1715,7 +1725,7 @@ function waiting(v){
   ${room.failed?'<p class="warn">'+e(room.failed)+'</p>':'<span class="spin"></span><p class="muted">'+(z?'每家独立提供一份随机数，集齐后自动发牌。':'请稍候，正在连接牌桌。')+'</p>'+networkNote()}
   ${room.freeNames?'<div class="pair">'+room.freeNames.map(n=>btn('pickName',n,'gold','data-name="'+n+'"')).join('')+'</div>':''}
   ${(!z&&!room.failed&&Date.now()-openDate>12500)?'<p class="note">请确认房主仍在本桌，口令与大小写完全一致。若在 iPhone 阅读器中，请检查网络访问权限，确认支持安全 WebSocket。</p>':''}
-  ${!room.failed&&!room.bots?btn('reconnect',icon('rotate',18)+'重新连接','secondary'):''}${btn('quit','返回首页','soft')}</div></section>`;
+  ${!room.failed&&!room.bots?btn('reconnect',icon('rotate',18)+'重新连接','secondary'):''}${active&&!room.dead&&!room.bots?btn('temporary','返回首页并保留座位','soft'):btn('quit','返回首页','soft')}</div></section>`;
 }
 function rules(){
   const levels=[...new Set(Object.values(FAN).map(([fan])=>fan))].sort((a,b)=>a-b);
@@ -1798,8 +1808,8 @@ try{
   if(mode){soundOn=mode!=='mute';cantonese=mode!=='mandarin';voiceOn=mode==='voice'||mode==='mandarin'}
 }catch{}
 // Cache each loop separately. Only the current screen can start a source.
-const coverMusic={name:'山河争鼎',meta:'nf-intro',url:'./coronation.mp3',offset:0};
-const tableMusic={name:'茶楼小憩',meta:'nf-track',url:'./teahouse.mp3',offset:0};
+const coverMusic={name:'山河争鼎',meta:'nf-intro',url:'./assets/coronation.mp3',offset:0};
+const tableMusic={name:'茶楼小憩',meta:'nf-track',url:'./assets/teahouse.mp3',offset:0};
 const musicKey=soundKey+'-music';
 let musicOn=true,musicVolume=30,currentMusic=null,musicSleeping=false;
 function musicURL(track){
@@ -1908,7 +1918,7 @@ function callName([,kind,t]){
 const yueWords=[...seq(34,tileName),'碰','杠','胡','自摸'];
 const slotSeconds=.84;
 let yueBuffer=null,yueLoading=false,yueFailed=false;
-function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./calls-yue.mp3?v=clear-c'}
+function yueURL(){return document.querySelector('meta[name="nf-yue"]')?.content||'./assets/calls-yue.mp3?v=clear-c'}
 async function loadYue(){
   if(!audioBus||yueBuffer||yueLoading||yueFailed)return;
   yueLoading=true;
@@ -2059,9 +2069,9 @@ function clockPulse(){
   if(!g||v.phase!=='game'||g.stage!=='play')return;
   const n=Math.max(0,Math.ceil(Math.min(TURN_MS,(room.data.turnEnd||Date.now()+TURN_MS)-Date.now())/1000));
   const el=$('#seconds');if(!el)return;
-  if(room.recovering){el.textContent='同步';return}
-  if(v.waiting){el.textContent='暂停';$('#turnClock').classList.remove('urgent');return}
-  el.textContent=n?n+'s':'超时';
+  const label=room.recovering?'同步':v.waiting?'暂停':n?n+'s':'超时';
+  if(el.textContent!==label)el.textContent=label;
+  if(room.recovering||v.waiting){$('#turnClock').classList.remove('urgent');return}
   $('#turnClock').classList.toggle('urgent',n<=5);
   if(n!==lastSecond&&n<=5&&g.turn===v.me&&!room.lost&&!room.pending)fx(n?'tick':'time');
   lastSecond=n;
@@ -2625,7 +2635,18 @@ function selectTile(i){
   if(v.me!==g.turn){toast(tileName(t)+' · 还没轮到你');return}
   if(g.stage==='ask'){toast('请先选择下方的操作');return}
   if(i===selected)play(['d',t]);
-  else {selected=i;render()}
+  else {
+    selected=i;
+    const hand=main.querySelector('.hand'),bar=main.querySelector('.turnBar');
+    if(!hand||!bar)return render();
+    for(const el of hand.querySelectorAll('[data-idx]')){
+      const pressed=Number(el.dataset.idx)===i;
+      if(el.getAttribute('aria-pressed')===String(pressed))continue;
+      el.classList.toggle('lifted',pressed);
+      el.setAttribute('aria-pressed',String(pressed));
+    }
+    bar.outerHTML=moveBar(v);
+  }
 }
 async function clickButton(b){
   const d=b.dataset,v=room?.v;
