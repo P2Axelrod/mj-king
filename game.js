@@ -2154,7 +2154,7 @@ function moveBar(v){
   }).join('');
   if(mine&&!ask)actions+=btn('discard','出牌','moveBtn '+(selected!==-1?'gold':'soft'),(selected===-1||locking)?'disabled':'');
   if(room.lost||away.length&&!mine)actions=btn('reconnect','重新连接','moveBtn soft');
-  return `<div class="turnBar">
+  return `<div class="turnBar${mine&&!locking?' canAct':''}">
     <div class="infoSelf">${badge(v,me,'myBadge')}${melds(g.m[me],true)}</div>
     <div class="promptArea"><div class="promptText"><span class="lastMove">${logLine(v,history)}</span><span class="turnHint ${mine?'bright':''} ${disconnected?'warn':''}" aria-live="polite">${hint}</span></div>
     <div class="moves${ron?' withRon':''}">${actions}</div></div></div>`;

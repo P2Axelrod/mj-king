@@ -662,3 +662,15 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 .musicCue[hidden]{display:none}
 .musicCue{position:absolute;top:0;left:50%;transform:translateX(-50%);padding:4px 12px;font:600 12px/1.4 system-ui;color:#ffe2a4;background:#011912d9;border:1px solid #bf9b54a3;border-top:0;border-radius:0 0 10px 10px;white-space:nowrap}
 .musicCue:active:not(:disabled){transform:translateX(-50%)}
+
+/* 仅本机可以操作时点亮屏幕四周，不占牌桌空间，也不拦截触控。 */
+.turnBar.canAct::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:12;
+  pointer-events:none;
+  border:clamp(4px,.72vmin,7px) solid #ffce48;
+  border-image:linear-gradient(135deg,#fff5b5,#ffbc26 22%,#ffec88 48%,#ffb921 78%,#fff5b5) 1;
+  box-shadow:inset 0 0 0 1px #fff6bc,inset 0 0 10px #ffb300ea,inset 0 0 26px #ffb00066;
+}
