@@ -2126,6 +2126,10 @@ function clockPulse(){
   if(!g||v.phase!=='game'||g.stage!=='play')return;
   const n=Math.max(0,Math.ceil(Math.min(TURN_MS,(room.data.turnEnd||Date.now()+TURN_MS)-Date.now())/1000));
   const el=$('#seconds');if(!el)return;
+  // Reuse the turn clock. A reconnect countdown is never a discard warning.
+  const warn=g.turn===v.me&&n>0&&n<=5&&!v.waiting&&!v.rejoining&&
+    !room.recovering&&!room.lost&&!room.pending&&!room.paused;
+  el.closest('.board')?.classList.toggle('finalSeconds',warn);
   if(v.rejoining&&!room.recovering&&!room.lost){
     const left=Math.ceil(graceLeft(room.snapshot)/1000);
     const text=left?left+'s':'代打';

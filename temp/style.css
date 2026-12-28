@@ -656,3 +656,14 @@ height:100vh;height:100dvh;min-height:335px;max-width:1550px;margin:auto;padding
 
 /* The opaque cover already fills the viewport. Skip the felt and SVG filters behind it. */
 body:has(.palaceHome) #scenery{display:none}
+
+/* 只让本机出牌提示边框闪烁，牌桌和操作按钮保持原亮度。 */
+.finalSeconds .turnBar.canAct::before{
+  border-image:none;
+  border-color:#ff352e;
+  box-shadow:inset 0 0 0 1px #ff9b84,inset 0 0 12px #ff201af2,inset 0 0 28px #fa110c80;
+}
+@keyframes turnWarning{50%{opacity:.32}}
+@media(prefers-reduced-motion:no-preference){
+  .finalSeconds .turnBar.canAct::before{animation:turnWarning 1s ease-in-out infinite}
+}
