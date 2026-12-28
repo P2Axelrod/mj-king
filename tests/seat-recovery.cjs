@@ -21,6 +21,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
        const file=new URL(route.request().url()).pathname.split('/').pop()||'index.html';
        if(file==='game.js')return route.fulfill({contentType:'application/javascript',
         body:fs.readFileSync(file,'utf8').replace(/const routes=.*;/,'const routes=[];')
+        .replace('async message(id,x){','async message(id,x){if(window.dropState&&x.t==="state")return;')
         .replace('bootArt();','window.T={get r(){return room},get a(){return active},listSeats,transaction,tableURL};bootArt();')});
        if(['style.css','index.html','ranks.js'].includes(file))return route.fulfill({path:file});
        return route.abort();
@@ -40,7 +41,28 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    const link=await read(0,'T.tableURL(T.r.data.room)');
    assert(link.startsWith(base+'#room='));
    for(let i=1;i<4;i++){
-     await open(i,link);await click(i,'accept');await wait(i,'T.a?.saved');
+     await open(i,link);
+     if(i<=2)await read(i,'window.dropState=true');
+     await click(i,'accept');
+     if(i===1){
+       await wait(0,'T.r.v.seats[1]?.online');
+       await read(i,'T.a.queue');
+       const key=await read(i,'T.r.data.identity.pub');
+       assert(await read(i,'!T.r.v&&T.a.saved'),'Seat must survive loss of the first state');
+       await pages[i].close();
+       await open(i,link);
+       await wait(i,'T.r?.v?.me===1');
+       assert.equal(await read(i,'T.r.data.identity.pub'),key);
+       console.log('First state lost, original seat restored');
+     }
+     if(i===2){
+       await wait(0,'T.r.v.seats[2]?.online');
+       await click(i,'temporary');
+       await read(i,'window.dropState=false');
+       await wait(i,'!T.r&&document.querySelector("[data-do=resume]")');
+       await click(i,'resume');
+     }
+     await wait(i,'T.a?.saved&&T.r.v');
      await click(i,'ready');
    }
    await wait(0,'T.r.v.seats.every(p=>p?.ready)');
@@ -49,6 +71,16 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      await wait(i,'T.r.v.phase==="game"');
      await read(i,'T.a.queue');
    }
+   const actor=await read(0,'T.r.s.game.turn');
+   await wait(actor,'!T.r.pending&&!T.r.lost&&!T.r.paused');
+   assert(await read(actor,`(()=>{
+     const board=document.querySelector('.board'),tiles=board.querySelectorAll('.hand [data-idx]');
+     tiles[0].click();tiles[1].click();
+     return board.isConnected&&tiles[0].isConnected&&!tiles[0].classList.contains('lifted')&&
+       tiles[1].getAttribute('aria-pressed')==='true'&&board.querySelectorAll('.lifted').length===1&&
+       !board.querySelector('[data-do=discard]').disabled&&board.querySelector('.turnHint').textContent.includes('已选');
+   })()`));
+   console.log('Selecting tiles preserved board and hand nodes');
    const pub=await read(0,'T.r.data.identity.pub');
    assert(await read(0,`T.transaction('readonly',s=>s.get(T.a.id)).then(x=>
      !x.key.extractable&&!x.privateKey.extractable&&!JSON.stringify(x).includes(T.r.data.room)&&
