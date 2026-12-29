@@ -706,59 +706,107 @@ body:has(.palaceHome) #scenery{display:none}
   }
 }
 
-/* 杠牌提示只用已有牌面。光圈、飞牌和金线不接收触控。 */
+/* 先合牌，再爆发光圈和分数。装饰层不参与点击，动画只变换位置、缩放与透明度。 */
 #kongCue{
-  --w:clamp(25px,min(9.2vw,6.7vh),46px);--shine:#ffcb5a;
-  position:fixed;left:50%;top:24%;transform:translate(-50%,-50%);
-  width:min(96vw,480px);z-index:8;pointer-events:none;user-select:none;
-  display:grid;justify-items:center;gap:calc(var(--w)*.35);
+  --w:clamp(32px,min(13.7vw,8.5vh),70px);
+  --shine:#ffd170;--glow:#ff9c23;--wash:#ffab3266;
+  position:fixed;left:50%;top:25%;transform:translate(-50%,-50%);
+  width:min(100vw,620px);z-index:8;pointer-events:none;user-select:none;
+  display:grid;justify-items:center;gap:calc(var(--w)*.34);isolation:isolate;
 }
-#kongCue.concealedKong{--shine:#86ffe2}
-.kongTiles{display:flex;gap:3px;position:relative}
-.kongTiles .tile{outline:1px solid var(--shine)}
+#kongCue.source0{--shine:#ff9b65;--glow:#ff4928;--wash:#ff482e85}
+#kongCue.concealedKong{--shine:#a4ffea;--glow:#28efcf;--wash:#14f2bc70}
+#kongCue:before{
+  content:"";position:absolute;inset:-52% -20% -40%;z-index:-2;
+  background:radial-gradient(ellipse,#00110ef5 10%,#011610b8 39%,transparent 71%);
+}
+.kongTiles{position:relative;display:flex;gap:calc(var(--w)*.09)}
+.kongTiles .tile{outline:2px solid var(--shine)}
+.kongTiles:before{
+  content:"";position:absolute;inset:-65% -58%;z-index:-1;
+  background:radial-gradient(ellipse,var(--glow),var(--wash) 36%,transparent 70%);
+}
 .kongRibbon{
-  width:100%;display:flex;align-items:center;justify-content:center;gap:2.6%;
-  padding:.35em 5%;font-size:clamp(14px,min(4.2vw,4.6vh),21px);
-  background:linear-gradient(90deg,transparent,#481512f7 14%,#28120df7 46%,#092820fa 54%,#0d322cf7 86%,transparent);
-  border-block:1px solid;border-image:linear-gradient(90deg,transparent,#e3ac4e 14%,#fff3b8,#e3ac4e 86%,transparent) 1;
-  text-shadow:0 2px 3px #160900;position:relative;
+  position:relative;width:100%;display:flex;align-items:center;justify-content:center;
+  padding:.26em 4% .34em;font-size:clamp(18px,min(6vw,5.6vh),31px);
+  background:linear-gradient(90deg,transparent,#681510 13%,#361310 45%,#19170f 50%,#34240c 55%,#573607 87%,transparent);
+  border-block:2px solid;border-image:linear-gradient(90deg,transparent,#ffb23e 10%,#fff2bf 50%,#ffb23e 90%,transparent) 1;
+  text-shadow:0 2px 3px #160900;
 }
-.concealedKong .kongRibbon{width:78%;background:linear-gradient(90deg,transparent,#023329f7 20%,#083127 50%,#023329f7 80%,transparent)}
-.kongRibbon>i{width:.5em;height:.5em;flex:none;border:solid #ffe19b;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:1%}
-.kongSide{display:flex;min-width:0;align-items:center;gap:.4em;color:#ffe196}
-.kongSide.pays{color:#ff9a7d}
-.kongSide bdi{font-weight:600;color:#fff8e3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kongSide strong{flex:none;font:700 1.48em/1.2 Nanfeng,serif}
-.kongSide b{font:800 1.2em/1 system-ui;font-variant-numeric:tabular-nums;flex:none}
+.concealedKong .kongRibbon{
+  width:84%;background:linear-gradient(90deg,transparent,#034137 18%,#002720 50%,#034137 82%,transparent);
+  border-image:linear-gradient(90deg,transparent,#54e0ad 15%,#ffffce 50%,#54e0ad 85%,transparent) 1;
+}
+.kongRibbon>i{
+  width:.54em;height:.54em;flex:none;background:#fff2ac;transform:rotate(45deg);
+  outline:1px solid #f4c372;outline-offset:4px;box-shadow:0 0 14px #ffbd43;
+}
+.kongSide{
+  flex:1;min-width:0;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  column-gap:.36em;color:#ffdf82;--accent:#ffae30;
+}
+.kongSide.pays{color:#ff9d86;--accent:#ff4d35}
+.concealedKong .kongSide{color:var(--shine);--accent:var(--glow)}
+.kongSide bdi{
+  width:100%;padding:0 8%;font:700 .77em/1.35 system-ui,sans-serif;color:#fff8de;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;
+}
+.kongSide strong{font:700 1.38em/1.12 var(--song);letter-spacing:.03em}
+.kongSide b{font:900 1.49em/1 system-ui;color:#fff6c1;text-shadow:0 2px 3px #200f04,0 0 12px var(--accent)}
+.pays b{color:#ffc0ad}
 .kongFlash{position:absolute;top:calc(var(--w)*.66);left:50%;color:var(--shine)}
-.kongFlash:before,.kongFlash i{position:absolute;opacity:0}
-.kongFlash:before{content:"";width:calc(var(--w)*4);height:calc(var(--w)*4);border-radius:50%;border:2px solid;box-shadow:0 0 12px,inset 0 0 12px}
-.kongFlash i{width:calc(var(--w)*.78);height:2px;background:linear-gradient(90deg,transparent,currentColor,#fff);transform-origin:0 0}
-@keyframes kongFade{0%,82%{opacity:1}100%{opacity:0}}
+.kongFlash:before,.kongFlash:after,.kongFlash i{position:absolute;opacity:0}
+.kongFlash:before,.kongFlash:after{
+  content:"";width:calc(var(--w)*4);height:calc(var(--w)*4);border-radius:50%;border:3px solid;
+  box-shadow:0 0 16px var(--glow),inset 0 0 16px var(--glow);
+}
+.kongFlash:after{border-width:1px;outline:1px solid;outline-offset:5px}
+.kongFlash i{
+  width:calc(var(--w)*1.28);height:3px;background:linear-gradient(90deg,transparent,currentColor,#fff);
+  transform-origin:0 0;box-shadow:0 0 7px var(--glow);
+}
+.kongFlash i:nth-child(even){height:2px;width:calc(var(--w)*.6)}
+.kongFlash i:after{content:"";position:absolute;right:-5px;top:-1px;width:5px;height:5px;transform:rotate(45deg);background:#fff9cf}
+@keyframes kongFade{0%,84%{opacity:1}100%{opacity:0}}
 @keyframes kongEnter{
-  from{opacity:0;transform:translate(var(--dx,0),var(--dy,-80%)) rotate(var(--tilt,0deg)) scale(1.3)}
+  from{opacity:0;transform:translate(var(--dx,0),var(--dy,-110%)) rotate(var(--tilt,0deg)) scale(1.45)}
   74%{opacity:1;transform:translateY(6%) scale(.95)}
   to{transform:none}
 }
-@keyframes kongReveal{from{opacity:0;transform:scaleX(.55)}to{opacity:1;transform:none}}
-@keyframes kongRing{from{opacity:.95;transform:translate(-50%,-50%) scale(.42)}to{opacity:0;transform:translate(-50%,-50%) scale(1.45)}}
+@keyframes kongHit{0%,100%{transform:none}30%{transform:scale(1.16)}64%{transform:scale(.98)}}
+@keyframes kongReveal{from{opacity:0;transform:scaleX(.35)}to{opacity:1;transform:none}}
+@keyframes kongScore{from{opacity:0;transform:translateY(-.5em) scale(1.8)}60%{opacity:1;transform:scale(.9)}to{transform:none}}
+@keyframes kongRing{
+  from{opacity:1;transform:translate(-50%,-50%) scale(.36)}
+  42%{opacity:.85}
+  to{opacity:0;transform:translate(-50%,-50%) scale(1.85)}
+}
 @keyframes kongRay{
-  from{opacity:1;transform:rotate(var(--angle)) translateX(calc(var(--w)*1.1))}
-  to{opacity:0;transform:rotate(var(--angle)) translateX(calc(var(--w)*3.8)) scaleX(.25)}
+  from{opacity:1;transform:rotate(var(--angle)) translateX(calc(var(--w)*.95))}
+  44%{opacity:1}
+  to{opacity:0;transform:rotate(var(--angle)) translateX(calc(var(--w)*4.7)) scaleX(.25)}
+}
+@media(orientation:landscape) and (max-height:540px){
+  #kongCue{top:26%;--w:clamp(27px,8.6vh,46px);width:min(85vw,465px)}
+  .kongRibbon{font-size:clamp(17px,4.7vh,23px);padding-block:.12em .22em}
 }
 @media(prefers-reduced-motion:no-preference){
-  #kongCue{animation:kongFade 1.75s ease-out both}
-  .kongTiles .tile{animation:kongEnter .26s ease-out both}
+  #kongCue{animation:kongFade 2.2s ease-out both}
+  .kongTiles .tile{animation:kongEnter .28s ease-out both}
   .kongTiles .tile:nth-child(2){animation-delay:45ms}
   .kongTiles .tile:nth-child(3){animation-delay:90ms}
-  .openKong .tile:last-child{animation-delay:125ms;--tilt:18deg}
-  .source0 .tile:last-child{--dy:22vh}
-  .source1 .tile:last-child{--dx:30vw;--dy:0}
-  .source2 .tile:last-child{--dy:-22vh}
-  .source3 .tile:last-child{--dx:-38vw;--dy:0;--tilt:-18deg}
-  .concealedKong .tile{--dy:0;--dx:-18vw;--tilt:-15deg}
-  .concealedKong .tile:nth-child(n+3){--dx:18vw;--tilt:15deg}
-  .kongRibbon{animation:kongReveal .25s .23s ease-out both}
-  .kongFlash:before{animation:kongRing .48s .27s ease-out both}
-  .kongFlash i{animation:kongRay .55s .27s ease-out both}
+  .openKong .tile:last-child{animation-delay:145ms;--tilt:22deg}
+  .source0 .tile:last-child{--dy:34vh}
+  .source1 .tile:last-child{--dx:34vw;--dy:0}
+  .source2 .tile:last-child{--dy:-26vh}
+  .source3 .tile:last-child{--dx:-50vw;--dy:0;--tilt:-22deg}
+  .concealedKong .tile{--dy:0;--dx:-24vw;--tilt:-15deg}
+  .concealedKong .tile:nth-child(n+3){--dx:24vw;--tilt:15deg}
+  .kongTiles{animation:kongHit .39s .34s ease-out both}
+  .kongRibbon{animation:kongReveal .26s .29s ease-out both}
+  .kongSide b{animation:kongScore .36s .47s ease-out both}
+  .kongFlash:before{animation:kongRing .76s .32s ease-out both}
+  .kongFlash:after{animation:kongRing .88s .49s ease-out both}
+  .kongFlash i{animation:kongRay .82s .34s ease-out both}
+  .kongFlash i:nth-child(even){animation-delay:.48s;animation-duration:.96s}
 }
