@@ -1591,6 +1591,7 @@ function palaceHome(invited,edition,quick){
     '<div class="palaceFoot">'+footer()+full()+'</div></div></div></section>';
 }
 function home(skipInvite=false){
+  clearKongCue();
   if(skipInvite&&joinCode){
     joinCode='';
     if(location.hash&&location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
@@ -2144,6 +2145,34 @@ function clockPulse(){
   if(n!==lastSecond&&n<=5&&g.turn===v.me&&!room.lost&&!room.pending)fx(n?'tick':'time');
   lastSecond=n;
 }
+// This layer survives table redraws. Only use the same public view as the hand.
+let kongTimer;
+function clearKongCue(){
+  clearTimeout(kongTimer);
+  document.getElementById('kongCue')?.remove();
+}
+function showKongCue(v,i,k,t){
+  const hidden=k==='a';
+  const from=hidden?i:v.game.m[i].find(x=>x.k==='k'&&x.t===t)?.from;
+  if(!v.seats[from]||(!hidden&&from===i))return;
+  const net=kongTransfer(i,k,from);
+  const direction=(from-v.me+4)%4;
+  const side=(j,title,cls)=>'<span class="kongSide '+cls+'"><bdi>'+who(v,j)+'</bdi><strong>'+title+'</strong><b>'+pretty(net[j])+'</b></span>';
+  const faces=many(4,n=>tile(hidden&&(v.me!==i||n===0||n===3)?-1:t));
+  clearKongCue();
+  bannerUntil=0;
+  const cue=document.createElement('div');
+  cue.id='kongCue';
+  cue.className=hidden?'concealedKong':'openKong source'+direction;
+  cue.setAttribute('role','status');
+  cue.innerHTML='<div class="kongFlash" aria-hidden="true">'+
+    many(12,n=>'<i style="--angle:'+30*n+'deg"></i>')+'</div>'+
+    '<div class="kongTiles" aria-hidden="true">'+faces+'</div>'+
+    '<div class="kongRibbon">'+(hidden?'':side(from,'点杠','pays')+'<i aria-hidden="true"></i>')+
+    side(i,hidden?'暗杠':'明杠','earns')+'</div>';
+  document.body.append(cue);
+  kongTimer=setTimeout(clearKongCue,1750);
+}
 function updateCues(v){
   clearInterval(clockTimer);
   const g=v?.game;
@@ -2151,7 +2180,7 @@ function updateCues(v){
   const id=v.stamp.id,key=id+'/'+g.n+'/'+v.phase;
   if(frameKey!==key){
     const fresh=id!==lastRound;
-    if(fresh){silence();bannerUntil=0;lastPublic=0}
+    if(fresh){silence();clearKongCue();bannerUntil=0;lastPublic=0}
     const live=!fresh&&!room.recovering&&room.quietView!==v&&!room.lost&&!document.hidden;
     if(!live||g.log.length<lastPublic)silence();
     if(live&&g.log.length>lastPublic){
@@ -2168,7 +2197,9 @@ function updateCues(v){
       if(live&&a&&g.log.length>lastPublic){
         const [i,k,t]=a;
         if(['d','p','a','b','k'].includes(k))fx(k);
+        if(k==='a'||k==='k')showKongCue(v,i,k,t);
         if(k==='p'){
+          clearKongCue();
           bannerText=pongInfo(v,i,t);
           bannerUntil=Date.now()+2900;
         }
@@ -2625,6 +2656,7 @@ function render(){
   if(sig!==selectedAt){selected=-1;selectedAt=sig}
   if(popup==='hands'&&(phase!=='over'||v?.stamp?.id!==lastCache))closeDialog();
   const playing=phase==='game'&&!room.failed;
+  if(!playing||room.recovering||room.lost)clearKongCue();
   syncMusic();
   document.body.classList.toggle('playing',playing);
   if(!v||room.failed||['commit','open'].includes(phase)){
@@ -2815,6 +2847,7 @@ document.addEventListener('keydown',ev=>{
   }
 });
 function background(){
+  clearKongCue();
   musicSleeping=true;silence();pauseMusic();room?.suspendTable();
 }
 function foreground(){
