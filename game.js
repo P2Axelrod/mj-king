@@ -2166,12 +2166,12 @@ function showKongCue(v,i,k,t){
   cue.className=hidden?'concealedKong':'openKong source'+direction;
   cue.setAttribute('role','status');
   cue.innerHTML='<div class="kongFlash" aria-hidden="true">'+
-    many(12,n=>'<i style="--angle:'+30*n+'deg"></i>')+'</div>'+
+    many(24,n=>'<i style="--angle:'+15*n+'deg"></i>')+'</div>'+
     '<div class="kongTiles" aria-hidden="true">'+faces+'</div>'+
     '<div class="kongRibbon">'+(hidden?'':side(from,'点杠','pays')+'<i aria-hidden="true"></i>')+
     side(i,hidden?'暗杠':'明杠','earns')+'</div>';
   document.body.append(cue);
-  kongTimer=setTimeout(clearKongCue,1750);
+  kongTimer=setTimeout(clearKongCue,2200);
 }
 function updateCues(v){
   clearInterval(clockTimer);
